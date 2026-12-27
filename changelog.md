@@ -1,5 +1,49 @@
 # Ballast (压舱石) Changelog
 
+## Nitrogen_r22 (versionCode 1046) — 激进压榨回归（零临时 Root 退化）+ 活跃后台服务无损换出 + 冲突检测全同步
+- **【P0 补回不可冻后台服务（`adj=400..699` / `800..899`）无损冷页压实（常驻 + 临时 Root 双受益）】**：
+  - `src/ballast_core_logic.h` + `src/ballast_freeze.c`：新增 `is_adj_safe_to_bg_reclaim_only(adj)`（严格要求全包无 `adj < 400` 前台/可见/可感知/备份进程）；当应用仅因含 `adj=400..699`（含 ColorOS `adj=430..435` 保活进程、`SERVICE_ADJ=500`）或 `800..899`（`SERVICE_B_ADJ`）而免冻结时，**继续坚持不冻结（零 Binder/Service 卡死风险）**，但不再直接跳过回收，而是立即执行无损冷匿名页换出（保留 `>=24MB` 温热地板，临时 Root 下严格遵循亮屏+低温+防抖+免冻结红线）。
+- **【P0 回归激进冻结与长冻 WSS 深压（仅在真实高回填 `ar_bias <= -20` 或极高余量时启动柔化护甲）】**：
+  - `src/ballast_core_logic.h` + `src/ballast_reclaim.c`：冻结温热地板改为 `16MB`（8G/12G）/ `24MB`（16G），将 `inactive_only` 余量触发门槛由 `40%` 抬高至 `55%`（12G）/ `58%`（16G）（真遇回填抖动 `ar_bias <= -20` 且 `>=30%` 仍瞬时启动 `24/36/48MB` 防黑屏护甲）；
+  - 长冻 WSS（`rounds >= 1`，静置约 5 分钟以上）在非抖动期（`ar_bias > -20`）自动突破 `inactive_only` 限制，深度压实 `inactive_anon + active_anon` 至紧地板（`wss_mode == 2` 同步对齐）。
+- **【P1 手动一键清理、冷门应用 GPU 瘦身与 8G PSI 救场提速】**：
+  - `src/ballast_core_logic.h` + `src/ballast_zram.c` + `src/ballast_cli.c` + `ksu/ram_compact.sh`：手动一键清理（`broom`/`both`）`drop_caches=3` / 尾段 `drop_caches=1` 门槛由 `<30%` 放宽至 `<50%`（仅在 `>=50%` 极充裕余量时转 `drop_caches=2` 保热 `.dex/.so`）；临时 Root 仍严格跳过 `compact_memory=1`；
+  - `should_send_complete_trim_core()` 对纯冷门应用（`USAGE_COLD`，常驻 Root 专属）的 `TRIM_MEMORY_COMPLETE` 门控由 `<30%` 放宽至 `<45%`；
+  - 8G 档全局 PSI 救场参数由 `30s/<24%`（perf）/ `45s/<20%`（lowpower）收紧至 `20s/<28%` / `35s/<24%`，抖动期退让降至 `45s`、应急强收红线抬升至 `<15%`。
+- **【P1 对照 `Carbon_r6` 审查发现的 3 处同步细节全部补齐】**：
+  - `ksu/service.sh`：第三方冲突墓碑扫描循环补齐 `nep.timeline.freezer`，兜底 `_re_shield` / `_re_coexist` 正则与 `policy/packages.json` 完全对齐；
+  - `ksu/uninstall.sh`：主脚本与延迟卸载恢复脚本 `PATH` 均补齐 `:/data/adb/.rs_bin`（对齐 ModulesToolbox）；
+  - `ksu/ram_notify_daemon.sh`：同步头部版本号标注。
+
+## Nitrogen_r21 (versionCode 1045) — `一加 Ace 5 至尊版 (PLC110 / OP60EDL1)` 实机认证 + `com.oplus.appplatform` 无损冷页压榨（24 机型认证）
+- **【`一加 Ace 5 至尊版` (`PLC110` / `OP60EDL1` · ColorOS 17 · 天玑 9400+ 16G) 深度适配与 24 机型认证】**：
+  - `src/ballast_proc.c`：`is_safe_oem_cold_target()` 补入 `com.oplus.appplatform`（`uid=1000`、`53.0MB RssAnon` / `VmSwap=8.7MB`），与既有 `uid1000_oem_96` 软笼协同换出冷匿名页；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **24 款 一加 Ace 5 至尊版 (`PLC110` / `OP60EDL1` · ColorOS 17 · MT6991 天玑 9400+ 16G)**；
+  - 配合 `Nitrogen_r19/r20` 已落地的 Binder 渐进退避与 60s 限流，同步消除本机 `com.heytap.market` 同步 Binder 延迟每 5s 刷屏现象。
+
+## Nitrogen_r20 (versionCode 1044) — `OPPO Find X7 (PHZ110 / OP5661L1)` & `Redmi K20 Pro 尊享版 (raphael)` 深度压榨 + 冲突墓碑盲区补齐（23 机型认证）
+- **【P0 第三方墓碑冲突检测盲区补齐（`raphael` 实机捕获）】**：
+  - `policy/packages.json`：`conflict_shield_regex` 新增 `zencore`（命中创建 `/sys/fs/cgroup/zencore_freezer/` 的 ZenCore 冻结模块）；
+  - `src/ballast_proc.c`：`is_conflict_tombstone_app_pkg()` 补充 `nep.timeline.freezer`（补齐此前仅匹配 `nep.timeline.cfreezer` 的漏报，提醒用户关闭重复墓碑以消除 2s+ 解冻延迟）。
+- **【P0/P1 `OPPO Find X7` & `Redmi K20 Pro 尊享版` 无损压榨与护航（23 机型认证）】**：
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增 `com.heytap.health:SportDaemonService`（OPPO Find X7 实测 `adj=925`、`121.9MB RssAnon`、`VmSwap=2.5MB`，仅在深度缓存 `adj>=700` 时无损 `MADV_PAGEOUT`，运动活跃期 100% 跳过）；`is_safe_oem_cold_target()` 补入 `com.android.quicksearchbox`、`com.xiaomi.aiasst.service`、`com.heytap.colorfulengine`；
+  - `src/ballast_reclaim.c`：HyperOS 4.0 全局搜索 `com.android.quicksearchbox`（`adj=100`）接入非桌面/非游戏无损 `MADV_PAGEOUT`（保留 32MB 温热地板，与 ColorOS/OriginOS 全局搜索对称）；
+  - `policy/packages.json` + `src/ballast_proc.c`：新增 OType 第三方输入法 `com.himegiku.otype` 核心保护、白名单与 `is_known_ime_pkg()`；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **22 款 OPPO Find X7 (`PHZ110` / `OP5661L1` · ColorOS 17 · 天玑 9300 16G)** 与第 **23 款 Redmi K20 Pro 尊享版 (`raphael` · HyperOS 4.0 · SM8150 12G)**。
+
+## Nitrogen_r19 (versionCode 1043) — 内置在线更新 (`updateJson`) + `realme GT8 (RMX6699 / RE6400L1)` & `一加 13 (PJZ110 / OP5D0DL1)` 深度压榨（21 机型认证）
+- **【内置在线更新（KernelSU / Magisk / APatch）】**：
+  - `ksu/module.prop` 末尾内置 `updateJson=https://cdn.jsdelivr.net/gh/menhdaoshuu/Ballast@main/update.json`（经 `service.sh` 开机自检改写 `description=` 时完整保留不丢失）；
+  - `tools/build_all_nitrogen_r19.py` 每次构建同步自动生成与版本号强一致的 `update.json` 与 `changelog.md` 并纳入交叉审计，方便仓库一键发布在线更新。
+- **【P0 根治 `com.coloros.securityguard` 同步 Binder 延迟空转（106 次）与通用退避】**：
+  - `policy/packages.json` + `src/ballast_proc.c`：将 `com.coloros.securityguard` 纳入 `default_whitelist` 与 `is_safe_oem_cold_target()`（继续保留 96MB 软笼与无损冷页换出，彻底消除在一加 13 上每 5s 触发同步 Binder 延迟导致的 106 次无效唤醒）；
+  - `src/ballast_main.c` + `src/ballast_freeze.c`：将同步 Binder 延迟重试从固定 5s 升级为 `5s -> 10s -> 15s -> 20s -> 25s -> 30s` 渐进退避，并增加同包名 60s 日志限流。
+- **【P0/P1 ColorOS 17 `adj=100` 全局搜索 / 流体云配置无损压榨 + 21 机型认证】**：
+  - `src/ballast_reclaim.c`：`com.heytap.quicksearchbox`（一加 13 实测 `140.5MB RssAnon` / `0.2MB Swap`、`adj=100`）与 `com.oplus.pantanal.ums:cardconfig`（真我 GT8 实测 `87.6MB RssAnon` / `4.0MB Swap`、`adj=100`）接入非桌面/非游戏无损 `MADV_PAGEOUT`（保留 `32MB` 温热地板，桌面及游戏/相机期 100% 跳过）；
+  - `src/ballast_proc.c`：新增 `com.heytap.cloud`（`106.4MB RssAnon`、`adj=800`）至 `is_safe_oem_cold_target()`；新增 `com.fxliang.foxy`（小狐狸 Rime 输入法）与 `com.carlson.lyraime`（LyraIME）至 `is_known_ime_pkg()`；
+  - `policy/packages.json`：保护 **Kaixin KSU** (`com.kaixin.ksu`，修复在真我 GT8 上被墓碑冻结)、`com.fxliang.foxy` 与 `com.carlson.lyraime`；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **20 款 realme GT8 (`RMX6699` / `RE6400L1` · ColorOS 17 · SM8750 12G)** 与第 **21 款 一加 13 (`PJZ110` / `OP5D0DL1` · ColorOS 17 · SM8750 16G)**。
+
 ## Nitrogen_r18 (versionCode 1042) — 全版本更新启动动画引导（含小版本与热修）
 - **【全版本更新启动动画引导】**：
   - `apk/src/com/ballast/lsp/BallastPolicy.java`：将 `ONBOARDING_REQUIRED_VERSION_CODE` 改为动态绑定 `VERSION_CODE`，并将 `shouldShowOnboarding(...)` 升级为任意 `versionCode` 变化（`lastSeenVersionCode != currentVersionCode`）或完整 `versionName` 变化均触发一次 3 阶段启动动画与适配/认证引导（不再局限于大代号升级或固定版本号门槛）；
