@@ -1,5 +1,81 @@
 # Ballast (压舱石) Changelog
 
+## Oxygen_r4 (versionCode 1053) — `OPPO Find X8s+ (PLB110 / OP5DCDL1)` & `iQOO Neo 11 (V2520A / PD2520)` 深度压榨与双开幽灵 SystemUI (200M) 根治（33 机型认证）
+- **【P0 根治 ColorOS 双开/多开 998/999 幽灵 `com.android.systemui` 200M 泄漏】**（`OPPO Find X8s+` 实机捕获 `uid_99910222` 102.5M + `uid_99810222` 97.6M，`adj=915`）：
+  - `src/ballast_core_logic.h` + `src/ballast_reclaim.c`：新增纯 C 策略 `compute_clone_cached_systemui_reclaim_bytes_core()`，严格限定 `uid >= 100000`（仅分身用户，绝不触碰主用户 0）且 `adj >= 700` 深度缓存态执行无损 `MADV_PAGEOUT`（保留 24MB 温热地板、零冻结零查杀），双开场景直接无损压出 **~152 MB RssAnon**。
+- **【P0 ColorOS 17 `colorfulengine` (127M) & 流量推送 + OriginOS 6 `250M+` 深度冷页压榨】**：
+  - `src/ballast_reclaim.c`：非桌面、非游戏/相机期间新增收编 `com.heytap.colorfulengine`（`adj=100`, `127.1 MB` Anon，保留 48MB 温热地板）与 `com.vivo.nightpearl`（`adj=100`, `68.7 MB` Anon，保留 28MB 温热地板）；
+  - `src/ballast_proc.c`：`is_safe_oem_cold_target()` 补入 `com.oplus.trafficmonitor`（`56.4 MB`）、`com.vivo.abe`（`85.9 MB`）、`com.vivo.pie`（`71.0 MB`）、`com.vivo.nightpearl`；`is_cached_oem_ui_cold_target()` 补入 `com.vivo.wallet`（`adj=999`, `95.5 MB` Anon）与 `com.vivo.weather`（`adj=999`, `60.9 MB` Anon），仅深度缓存期无损 `MADV_PAGEOUT`、零冻结零查杀、NFC 刷卡零延迟。
+- **【P1 第三方 AOD & UE5 游戏护航 + 33 机型认证】**：
+  - `policy/packages.json`：新增保护 OriginOS 第三方息屏显示 `com.qihang.aod` & `com.qihang.aod.vivobridge`；
+  - `src/ballast_main.c` + `BallastPolicy.java`：新增保护 `com.elementagames.silverpalace.google`（白银之城 UE5）前台零卡顿护航；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **32 款 OPPO Find X8s+ (`PLB110` / `OP5DCDL1`)** 与第 **33 款 iQOO Neo 11 (`V2520A` / `PD2520`)**。
+
+## Oxygen_r3 (versionCode 1052) — `一加 Turbo 6 (PLU110 / OP60F0L1)` 深度适配 + ColorOS 17 负一屏 `iflows_main` 与钱包深度缓存无损压榨（31 机型认证）
+- **【P0 ColorOS 17 负一屏子进程 `iflows_main` (`adj=100`, 77.4 MB Anon) 无损冷页瘦身】**（`一加 Turbo 6` 实机第 6.2 节捕获）：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 在 `com.coloros.assistantscreen` 基础上新增 `com.coloros.assistantscreen:iflows_main`（非桌面、非游戏/相机前台时 `>=48MB` 触发无损 `MADV_PAGEOUT`，保留 `28MB` 温热地板，单进程无损释放 ~49 MB RssAnon）。
+- **【P1 欢太钱包 (`com.finshell.wallet`) 深度缓存无损冷页回收】**：
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增 `com.finshell.wallet`（`adj=800`, `54.9 MB` Anon），仅在 `adj >= 700` 深度缓存态执行无损 `MADV_PAGEOUT`，绝不冻结/不查杀/不触碰 NFC 活跃刷卡 (`adj <= 200`)。
+- **【P1 游戏/模拟器前台零卡顿护航 + 31 机型认证】**：
+  - `src/ballast_main.c` + `BallastPolicy.java`：新增保护 `com.hottagames.yh.laohu`（异环 UE5）与 `com.xiaoji.egggame`（盖世游戏）进入前台零卡顿护航（`k_fg_guard_pkgs` / `GAME_OR_CAMERA_TOKENS`）；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **31 款一加 Turbo 6 (`PLU110` / `OP60F0L1`，骁龙 8s Gen 4 16G 165Hz · ColorOS 17 · 可用 63%)**。
+
+## Oxygen_r2 (versionCode 1051) — `Redmi K70E (2311DRK48C / duchamp)` 深度适配 + HyperOS 4.0 小爱子进程/商店守护/相册 250M+ 无损瘦身（30 机型认证）
+- **【P0 HyperOS 3/4 深度缓存子进程 250M+ 无损冷页瘦身】**（`Redmi K70E` 实机第 6.2 节捕获）：
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 将精确 `strcmp("com.miui.voiceassist")` 扩展覆盖 `com.miui.voiceassist:*` 全子进程，新增无损 `MADV_PAGEOUT` 收编 `com.miui.voiceassist:provider`（`adj=905`，`73.8 MB` Anon）、`com.miui.voiceassist:voice_trigger`（`adj=905`，`68.7 MB` Anon）、`com.xiaomi.market:guard`（`adj=905`，`59.5 MB` Anon）、`com.miui.mediaeditor`（`adj=905`，`47.7 MB` Anon）及 `com.miui.gallery`（对齐 ColorOS 相册），**仅在 `adj >= 700` 深度缓存态触发、零冻结零查杀、绝不干扰活跃语音唤醒与相册前台**，单机额外无损释放 **250–300 MB RssAnon**。
+- **【P0 豆包输入法全链路护航 + 防误禁红线补全】**：
+  - `policy/packages.json` + `src/ballast_proc.c` + `BallastPolicy.java` + `ksu/webroot/app.js`：将 `com.bytedance.android.doubaoime`（豆包输入法）补齐至 `java_policy.core_protected`、C 守护 `is_known_ime_pkg()` 及 App/WebUI 禁用名单防变砖红线 `HARD_UNDISABLEABLE_PKGS`（同时同步 `com.oplus.android.launcher.overlay.tablet` 至 WebUI 红线），彻底避免误冻、误杀或误禁默认输入法。
+- **【P1 `HyperOptimize_Tatsh` 冲突共存自愈 + `com.neko.aodfull` 护航 + 30 机型认证】**：
+  - `policy/packages.json` + `ksu/service.sh` + `ksu/start_temp_root.sh`：`coexist_perf_regex` 新增 `hyperoptimize`，自动识别 `HyperOptimize_Tatsh` 并上锁 VM 参数（拦截 `watermark_scale_factor` 漂移至 50）；
+  - `policy/packages.json`：新增保护第三方息屏显示增强 `com.neko.aodfull`；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **30 款 Redmi K70E (`2311DRK48C` / `duchamp`，天玑 8300-Ultra 12G · HyperOS 4.0 · v1/v2 混合拓扑)**。
+
+## Oxygen_r1 (versionCode 1050) — Oxygen 大版本首发 · `OPPO Pad 3 (OPD2405 / OP6159L1)` 深度适配 + 144Hz/2.8K 平板 OOBE 99% CPU 根修（29 机型认证）
+- **【P0 根修：彻底消除高刷大屏/平板 OOBE 引导页 99% CPU 与 130MB dmabuf 后台空转重绘】**（`OPPO Pad 3` 2800×2000 144Hz 实机诊断捕获）：
+  - `MainActivity.java`：在 `showOnboardingPortal()` 与 `onResume()` 中，当不透明三段式 OOBE 引导页覆盖全屏时强制暂停底层 `seasonalView.stop()`，待点击进入主界面 (`onPortalTriggered` / `onFlowFinished`) 再无缝恢复，消除被遮挡时 `com.ballast.lsp` 满核空转并牵连 `surfaceflinger` (37%) / `composer` (22%) 飙高的问题；
+  - `SeasonalOverlayView.java`：限帧跳过时改用 `Choreographer.postFrameCallbackDelayed(this, waitMs)` 替代每帧空唤醒（144Hz 下 UI 线程唤醒频次直降 4 倍），并将大屏粒子上限由 `34/28` 收敛至 `26/22`，兼顾视觉通透与零热耗。
+- **【P1 `OPPO Pad 3 (OPD2405 / OP6159L1)` 深度适配与平板/串流护航（29 机型认证）】**：
+  - `policy/packages.json` + `BallastPolicy.java`：新增保护 ColorOS 17 平板桌面覆层 `com.oplus.android.launcher.overlay.tablet`（同步纳入 `core_procs`、核心保护与禁用名单防变砖红线）及低延迟串流 `com.limelight.qiin`（Moonlight-Qiin）；
+  - `src/ballast_main.c` + `BallastPolicy.java`：将 `com.limelight.qiin` 与 `com.neowizgames.game.browndust2` 纳入前台零卡顿护航（`k_fg_guard_pkgs` / `GAME_OR_CAMERA_TOKENS`），并将 `com.limelight.qiin` 加入实时免打扰白名单（`k_realtime_exempt_pkgs`），保障 144Hz 串流零掉帧；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **29 款 OPPO Pad 3 (`OPD2405` / `OP6159L1`，天玑 8350 8G · zstdn 5.05x 高压缩 · 可用 57%)**。
+- **【P2 诊断脚本兼容性修复】**：
+  - `ksu/ballast_probe.sh`：采集第三方模块 `module.prop` 版本号时自动 `tr -d '\r'` 清洗 Windows 回车符，杜绝报告内模块列表出现孤立 `\r` 折行污染。
+- **【Oxygen 大版本里程碑继承】**：完整集成 `Nitrogen` 全系列能力——含可视化「应用禁用名单 (`pm disable / enable`)」、App 零 Root 桥接 + WebUI + 卸载全还原、激进冷页无损压榨、双开/多开 998/999 分身治理、临时 Root 软重启护航与在线更新 (`updateJson`)。
+
+## Nitrogen_r25 (versionCode 1049) — 新增全链路「应用禁用名单」（`pm disable / enable` · 零 Root 桥接 + WebUI + 卸载自动恢复）
+- **【控制面板 App 可视化「应用禁用名单」（零 Root LSPosed 桥接优先 + Root `su` 兜底）】**：
+  - `MainActivity.java` + `MainDialogsController.java`：「禁用名单与系统维护」新增 **「应用禁用名单」** 入口，实时展示当前已禁用应用计数；点击打开液态玻璃多选面板，**当前已禁用应用自动置顶高亮并默认勾选**，支持中英文/包名实时搜索与系统应用切换——**勾选即刻执行 `pm disable` 彻底停用并隐藏桌面图标，取消勾选即刻 `pm enable` 恢复启用**；
+  - `SettingsBridgeServer.java` + `BridgeClient.java`：新增 `ACT_SET_APP_DISABLED` 零 Root `system_server` 桥接（严格鉴权仅限 `com.ballast.lsp` 调用），直接通过 `PackageManager.setApplicationEnabledSetting()` 毫秒级无感执行并校验真实启用态，未激活 LSPosed 时自动降级 Root `su` 执行 `pm disable-user --user 0` / `pm enable` 并实时反馈受系统保护不可禁用项。
+- **【铁律防变砖红线 + 卸载 100% 自动恢复】**：
+  - `BallastPolicy.java`：新增 `isHardUndisableable()` 与 `diffDisableList()`，自动过滤并硬拦截系统核心 (`android`/`systemui`/`phone`/`settings`/权限与安装器)、所有桌面 Launcher、全部输入法、微信、Ballast 自身与所有 Root/LSPosed 管理器，彻底杜绝误禁变砖；
+  - `ksu/uninstall.sh`：卸载（含早启动延迟 `service.d` 恢复）前自动将零 Root 桥接记录 `/data/system/ballast/user_disabled` 合并入 `ballast_disabled_by_me`，卸载模块时一键 `pm enable` 还原全部由 Ballast 禁用的应用。
+- **【KernelSU WebUI 同步支持】**：
+  - `ksu/webroot/index.html` + `style.css` + `app.js`：新增 **「应用禁用名单」** 卡片，实时拉取已禁用应用列表并支持一键 **「取消禁用」**，以及输入包名一键 **「立即禁用 (`pm disable`)」**（内置同名防变砖红线与 `ballast_disabled_by_me` 同步）。
+
+## Nitrogen_r24 (versionCode 1048) — 3 项 P0 根修 + `REDMI K100 Pro Max` / `Xiaomi 14 Ultra` / `OPPO Find N5` 深度压榨（28 机型认证）
+- **【P0 根修 #1：修复 `Nitrogen_r19..r23` 全机型 `check.sh` 自检误报 `rc=151` + 构建期静态防线】**：
+  - `src/ballast_selftest.c`：移除 L1834 误写的 `!is_core_proc_name("com.kaixin.ksu")`（所有 Root 管理器位于 `k_default_whitelist` 而非 `k_core_procs`，此前导致 `return 1175` 截断为 `rc=151`），保留 `!is_whitelisted_pkg("com.kaixin.ksu")`；
+  - `tools/build_all_nitrogen_r24.py`：新增构建期静态交叉校验，自动验证 `ballast_selftest.c` 中每一条 `is_core_proc_name` / `is_whitelisted_pkg` / `is_transient_overlay` 正向断言均真实存在于 `policy/packages.json`，彻底杜绝同类误报上线。
+- **【P0 根修 #2：修复 `ballast_probe.sh` `settings list global` 触发 `Argument list too long`】**：
+  - `ksu/ballast_probe.sh` & `ksu/system/bin/ballast_probe`：重构 `_settings_list()` 改为流式临时文件输出（移除 `printf '%s\n' "$_sl"` 避免超 128KB 爆 `ARG_MAX`），并对匹配行执行 `awk '{print substr($0, 1, 240)}'` 截断防止超长 JSON 污染报告。
+- **【P0 根修 #3：修复多开/双开（998/999）GMS 等分身软笼逃逸（`OPPO Find N5` 实机捕获）】**：
+  - `src/ballast_core_logic.h` + `src/ballast_cage.c`：新增 `should_use_clone_uid_activity_only_core(uid)`（`uid >= 100000`），分身 UID 仅按自身 UID cgroup 判定前台活跃态，不再因主用户 0 GMS 常驻 `adj=100` 而将空闲分身 `uid_99810114`/`uid_99910114`（`adj=955/965`，合计 `223MB RssAnon`）永久放行 `max`；并在 `apply_system_mem_cages()` 中直接展开多开克隆 UID，彻底消除共享 UID 查表漏网。
+- **【HyperOS 3/4 (`songyuan` / `aurora`) & ColorOS 17 (`OP5DC1L1`) 深度压榨与护航（28 机型认证）】**：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 新增 HyperOS 4.0 非游戏 `adj=100` 无损冷页压实目标：`com.miui.securitycenter:ui`（`140.0MB`、`>=80MB` 触发保留 `48MB` 地板，手机管家前台自动跳过）、`com.google.android.googlequicksearchbox:interactor`（`122.8MB`，保留 `32MB`）、`com.xiaomi.aicr:cognitionService`（`109.8MB`，保留 `32MB`）；
+  - `src/ballast_proc.c`：`is_safe_oem_cold_target()` 补入 `com.milink.service`（`267.6MB`）与 `com.xiaomi.misettings`（`257.5MB`）；`is_cached_oem_ui_cold_target()` 补入 `com.xiaomi.market`、`com.miui.voiceassist`（`128.3MB`）与 `com.google.android.gms`（仅在 `adj>=700` 深度缓存期无损 `MADV_PAGEOUT`，绝不触碰主用户 `adj=100` GMS）；`is_known_ime_pkg()` 补入 `com.qianwen.ime`；
+  - `policy/packages.json` + `ksu/service.sh` + `ksu/start_temp_root.sh`：新增 `bose[_-]?lowpower` 共存调度识别；新增保护 `me.yuki.fina`（FinaSU）、`com.qianwen.ime`（千问输入法）、`io.wallpaperengine.weclient`（Wallpaper Engine）、`com.custom.foldkit`（Find N5 折叠屏助手）、`com.samsung.android.app.watchmanager`、`com.samsung.accessory.zenithmgr` 与 `com.oasisfeng.island`；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **26 款 REDMI K100 Pro Max (`M098FE` / `songyuan`)**、第 **27 款 Xiaomi 14 Ultra (`24031PN0DC` / `aurora`)** 与第 **28 款 OPPO Find N5 (`PKH110` / `OP5DC1L1`)**。
+
+## Nitrogen_r23 (versionCode 1047) — `一加 Ace 7 Pro (PMS110 / OP64F1L1)` 深度适配 + 临时 Root 深度缓存 OEM 无损压榨（25 机型认证）
+- **【`一加 Ace 7 Pro` (`PMS110` / `OP64F1L1` · SM8850 骁龙 8 Elite Gen 5 16G · ColorOS 17.0.2 · Linux 6.12.69) 深度压榨与 25 机型认证】**：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 新增 ColorOS 17 侧边栏 UI `com.coloros.smartsidebar:ui`（实测 `adj=100`、`112.1MB RssAnon` / `31.7MB VmSwap`）非桌面/非游戏无损 `MADV_PAGEOUT`（`>=64MB` 触发、保留 `32MB` 温热地板，侧边栏呼出零卡顿、绝不冻结或强杀）；
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 补入 `system:ui`（`uid=1000`、`adj=945`、`51.7MB RssAnon`，仅在 `adj>=700` 深度缓存期无损压实）；
+  - `policy/packages.json`：`coloros.protected` 新增 `dev.dsh.coloros.gamerefresh`（高刷模块伴生 App 保护）；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **25 款 一加 Ace 7 Pro (`PMS110` / `OP64F1L1` · ColorOS 17 · SM8850 16G)**。
+- **【临时 Root 零风险深度缓存 OEM 瘦身 + 共存模块同步 + `--zram` 余量放行】**：
+  - `src/ballast_core_logic.h` + `src/ballast_cage.c`：新增 `is_temp_root_safe_cached_oem_reclaim_core()`，允许临时 Root 在亮屏 + 低温 (`thermal<2`) + 非游戏 + 非抖动下，对**严格深度缓存（`adj>=700`、`RssAnon>=40MB`）**的安全 OEM 进程（如本机 `com.coloros.phonemanager` `76.8MB`、`com.oplus.securitypermission` `56.4MB`、`system:ui` `51.7MB`、`com.android.settings` `40.8MB`）执行温和 `64MB` 步进无损 `MADV_PAGEOUT`（单轮上限 6 个，0 冻结、0 `uid=1000` 软笼）；
+  - `ksu/start_temp_root.sh`：新增只读扫描共存/冲突模块写入 `ballast_conflict_mods`（修复本机 `c17_performance` 共存时 `CONFLICT_MODS=` 空白），并将 `--zram` 安全门控扩展支持 `MemAvailable > SwapUsed + 2.5GB` 余量判断（默认无 `--zram` 仍 100% 不碰 ZRAM）。
+
 ## Nitrogen_r22 (versionCode 1046) — 激进压榨回归（零临时 Root 退化）+ 活跃后台服务无损换出 + 冲突检测全同步
 - **【P0 补回不可冻后台服务（`adj=400..699` / `800..899`）无损冷页压实（常驻 + 临时 Root 双受益）】**：
   - `src/ballast_core_logic.h` + `src/ballast_freeze.c`：新增 `is_adj_safe_to_bg_reclaim_only(adj)`（严格要求全包无 `adj < 400` 前台/可见/可感知/备份进程）；当应用仅因含 `adj=400..699`（含 ColorOS `adj=430..435` 保活进程、`SERVICE_ADJ=500`）或 `800..899`（`SERVICE_B_ADJ`）而免冻结时，**继续坚持不冻结（零 Binder/Service 卡死风险）**，但不再直接跳过回收，而是立即执行无损冷匿名页换出（保留 `>=24MB` 温热地板，临时 Root 下严格遵循亮屏+低温+防抖+免冻结红线）。
