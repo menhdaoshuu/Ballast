@@ -1,5 +1,34 @@
 # Ballast (压舱石) Changelog
 
+## Oxygen_r6 (versionCode 1055) — 全链路深度自检 18 项 P0–P2 核心缺陷修复与安全加固（34 机型认证）
+- **【P0 级安全/防漏冻/数据一致性缺陷修复 (4 项)】**：
+  - **禁用名单恢复启用追踪修复**（`BridgeClient.java` + `ksu/webroot/app.js`）：改用 `awk -v p="$p" '$0 != p'` 替代 `grep -Fvx && mv`，彻底修复取消禁用**最后一个**应用时 `grep` 返回 1 导致记录残留及 `.tmp` 泄漏的问题；针对 `system_server` 属主的 `/data/system/ballast/user_disabled` 改用根安全临时文件 + `cat > "$UD"` 原地覆写，杜绝 root `mv` 篡改属主/SELinux 上下文导致后续零 Root 写入失败。
+  - **ColorOS/HyperOS 批量换出 `clean_bg_uid` 与双开前台安全门控**（`src/ballast_zram.c` + `ksu/ram_compact.sh`）：`ram_zram_writeback()` 严格要求 `should_allow_uid_force_swapout_core(clean_bg_uid, ...)` 后才允许写整组 `memory.force_swapout_percent=85`，含 `:push`/`:MSF` 或活跃 `adj<=200` 进程的混合 UID 自动回落至精准逐 PID 回收（绝不伤推送与前台双开）；同步接入 `should_skip_uid_in_bulk_swapout_core()` 按 `app_id` 保护双开桌面/输入法并独立判定双开 UID 前台态（同时保留分身幽灵 SystemUI 可压榨）；Shell 兜底与 `ram_deep_idle` 同步对齐两段式 memcg 探测与 `_uid_cgroup_safe` 门控。
+  - **防 `MAX_FROZEN` 溢出永久漏冻**（`src/ballast_freeze.c`）：在调用 `set_freeze_pid()` / `set_freeze_uid_cg()` 前强制检查 `can_record_frozen_entry_core(g_rt.frozen_cnt, MAX_FROZEN)`，彻底杜绝冻结表满后内核已冻结却未入账导致切回无法解冻。
+- **【P1 级跨层可靠性、16KB 页对齐与多根 Cgroup 缺陷修复 (9 项)】**：
+  - `SettingsBridgeServer.java`：拆分 `DISABLED_USER` 与 `DISABLED` 为独立 `try/catch` 防止 `SecurityException` 吞掉兜底；引入 `sUserDisabledLock` + 内存缓存消除并发快速调用覆盖丢记录；新增 `BallastPolicy.parsePkgSetUnlimited()`（上限 512）突破原先 64 包截断。
+  - `src/ballast_zram.c`：移除 `u1_dirs[]` 首命中 `break;` 并引入 `seen_u1_pids[256]` 去重，修复 Android 16/17 & HyperOS 4.0 分裂 `/system/uid_1000` + `/apps/uid_1000` 拓扑下漏扫 `/apps/uid_1000` 的问题。
+  - `SystemGuardHooks.java`：广播与 `bindServiceLocked` 4 处 Hook 先调用 2ns 节流的 `scheduleFrozenCacheRefreshIfNeeded()` 再判断 `sCachedFrozenPkgs.isEmpty()`，修复用户关闭广播过滤/防互拉后冻结态缓存饿死漏唤醒的问题。
+  - `src/ballast_proc.c`：`collect_uid_pids_fast()` 补齐 `/sys/fs/cgroup/system` 目录；`uid_inspect_safety()` 为分身 UID (`>=100000`) 放行主用户前台误拦，闭环多开独立治理。
+  - `src/ballast_reclaim.c`：`/proc/<pid>/maps` 兜底 `process_madvise` 截断长度改为 `align_madvise_cap_len_16k_core()` 严格 16KB 对齐，消除 16KB 页大小内核 `EINVAL`。
+  - `src/ballast_antibloat.c`：`sysui_pid` 探测增加 `e->uid_ok && e->uid < 100000`，避免双开幽灵 SystemUI 劫持主 SystemUI `MADV_COLD` 老化目标。
+  - `ksu/ballast_probe.sh`：修正桥接状态路径为 `/data/system/ballast/lsp_status`（优先于 `lsp_status.prop` 兜底）。
+  - `src/ballast_main.c` + `src/ballast_freeze.c` + `ksu/tombstone_daemon.sh`：180s `bg_deny` 巡检补齐传感器护航与 30s 支付/IM 刚切后台宽限，Shell 兜底 `kill_if_bg` 改为逐 PID 跳过 `:push`/`:MSF`（移除 `am force-stop`）。
+- **【P2 级策略对齐、低内存泄压阀与 UI/日志卫生修复 (5 项)】**：
+  - `ksu/webroot/app.js`：`HARD_UNDISABLEABLE` 防变砖红线与 `BallastPolicy.java` 全部 66 项系统/权限/输入法 + 全部桌面 100% 对齐并纳入离线自动化校验。
+  - `OemKillGuardHooks.java` + `BallastPolicy.java`：Athena 守护启动从持久文件回灌计数防重启归零，并新增 `shouldBlockColorOsAthenaKill()` 低内存紧急放行阀（非核心 `<20%`、核心 `<10%` 放行）。
+  - `MainDialogsController.java` + `MainActivity.java`：禁用角标计数补齐 `MATCH_ALL` 兜底并在 `onResume()` 自动刷新，外部修改即时同步。
+  - `src/ballast_proc.c`：`is_safe_oem_cold_target()` 改用 `proc_belongs_to_pkg()` 精确包/子进程边界匹配（补齐 `com.miui.securitycenter.remote`，消除 `com.oplus.sau`/`com.hihonor.id` 前缀误命中）并清理旧版日志代号。
+
+## Oxygen_r5 (versionCode 1054) — `OPPO Find X9 Ultra (PMA120 / OP61BDL1)` 深度适配 + ColorOS 17 `metis` / `GoogleSearch` / `sau` / 健康守护 500M+ 无损压榨（34 机型认证）
+- **【P0 ColorOS 17 `adj=100` / `adj=201` 530M+ 深度无损压榨】**（`OPPO Find X9 Ultra` SM8850 Linux 6.12 实机第 6.2/6.3 节捕获）：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 新增非游戏期无损 `MADV_PAGEOUT` 收编 `com.oplus.metis`（`adj=100`, **`205.4 MB`** Anon，保留 `48 MB` 地板，释放 ~157 MB）、`com.google.android.googlequicksearchbox:search`（`adj=100`, **`125.0 MB`** Anon，搜索前台自动跳过，保留 `32 MB` 地板，释放 ~93 MB）及 `com.oplus.sau`（`uid=1000`, `adj=100`, **`97.4 MB`** Anon，保留 `24 MB` 地板，释放 ~73 MB）；
+  - `src/ballast_proc.c`：`is_safe_oem_cold_target()` 新增 `com.heytap.health:SportDaemonService`（穿戴设备常驻 `adj=201`, **`110.3 MB`** Anon，无损压实冷页但不冻结不断联）及 `com.oplus.sau`。
+- **【P1 跨境钱包 / ColorOS 插件 / 音游零抖护航 + 34 机型认证】**：
+  - `policy/packages.json`：新增保护 `com.google.android.apps.walletnfcrel`（Google Wallet NFC）、`hk.alipay.wallet`（AlipayHK）、`io.github.coloros.sidebarhold` 与 `io.github.uchihastesla.breenocallvoice`；
+  - `src/ballast_main.c` + `BallastPolicy.java`：新增 `com.PigeonGames.Phigros`（Phigros）、`game.taptap.TeamPhigrim.Phigrim`（Phigrim）音游与 `com.tencent.ngame.chty` 进入前台零卡顿护航；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **34 款 OPPO Find X9 Ultra (`PMA120` / `OP61BDL1`，骁龙 8 Elite Gen 5 16G · Linux 6.12 · zstdn 3.98x)**。
+
 ## Oxygen_r4 (versionCode 1053) — `OPPO Find X8s+ (PLB110 / OP5DCDL1)` & `iQOO Neo 11 (V2520A / PD2520)` 深度压榨与双开幽灵 SystemUI (200M) 根治（33 机型认证）
 - **【P0 根治 ColorOS 双开/多开 998/999 幽灵 `com.android.systemui` 200M 泄漏】**（`OPPO Find X8s+` 实机捕获 `uid_99910222` 102.5M + `uid_99810222` 97.6M，`adj=915`）：
   - `src/ballast_core_logic.h` + `src/ballast_reclaim.c`：新增纯 C 策略 `compute_clone_cached_systemui_reclaim_bytes_core()`，严格限定 `uid >= 100000`（仅分身用户，绝不触碰主用户 0）且 `adj >= 700` 深度缓存态执行无损 `MADV_PAGEOUT`（保留 24MB 温热地板、零冻结零查杀），双开场景直接无损压出 **~152 MB RssAnon**。
