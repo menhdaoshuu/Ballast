@@ -1,5 +1,33 @@
 # Ballast (压舱石) Changelog
 
+## Oxygen_r8 (versionCode 1057) — 根治“压不住/可用物理内存下降”双轨解耦 + 5 份实机报告深度压榨适配（39 机型认证）
+- **【P0 根治可用物理内存下降：冻结安全与 UID 软笼/回收安全彻底解耦】**（`src/ballast_core_logic.h` + `src/ballast_proc.c` + `src/ballast_cage.c` + `src/ballast_reclaim.c` + `src/ballast_zram.c`）：
+  - **根因定位**：自 `Nitrogen_r6` 起 `uid_inspect_safety()` 将所有 UID 校验统一收紧为 `is_adj_safe_to_freeze(adj)`（仅放行 `700..799` / `>=900`），导致带有常规后台服务的国产应用（`adj=400..699` / `800..899`，如实机捕获的抖音 `430`、网易邮箱 `500`、AI 服务 `500`/`800`）全部跳过 UID 软笼、动态兜底软笼、Tier 2 `memory.reclaim` 与 ColorOS/HyperOS `memory.force_swapout_percent=85` + `force_shrink_file=80`；
+  - **双轨修复**：新增 `is_adj_safe_for_uid_reclaim_or_cage_core()`（`adj > 200`）与 `uid_inspect_reclaim_safety()`，将 **冻结路径**（`ballast_freeze.c` / WSS 冻结，维持严格 `700..799`/`>=900` 零 Binder 死锁）与 **无损软笼 / `memory.reclaim` / `force_swapout_percent=85` + `force_shrink_file=80` 路径**（`ballast_cage.c` 4 处 + `ballast_reclaim.c` Tier 2 + `ballast_zram.c` 批量换出）彻底解耦，仍严格拦截 `adj<=200` 前台/可见/感知、`:push`、关键系统、桌面、输入法与传感器护航进程。
+- **【P0 恢复高可用物理内存甜点门控（不伤零黑屏与临时 Root 稳定性）】**：
+  - **手动一键清理 `drop_caches=3`/`1` 门控**（`src/ballast_core_logic.h` + `ksu/ram_compact.sh`）：由 `<50%` 上调至 **`<65%`**，手动点击在 65% 以内充分释放可回收 PageCache + Slab（`>=65%` 仍保留热码页仅 `drop_caches=2`）；
+  - **冻结温热地板与 `inactive_only` 门控**（`compute_freeze_warm_floor_and_mode_core()`）：`MemAvailable < 65%` 且未触发内核真实回填抖动（`ar_bias > -20`）时保持满血全量压缩（8G/12G `16 MB` / 16G `24 MB`），仅真实回填抖动或超充裕 `>=65%` 启用温热地板护甲；
+  - **`TRIM_MEMORY_COMPLETE` 门控**（`should_send_complete_trim_core()`）：纯冷门应用（`USAGE_COLD`，常驻 Root 专属）由 `<45%` 放宽至 **`<55%`**；
+  - **AMS 缓存池与空进程回收**（`ksu/service.sh` + `BallastPolicy.java`）：由 `16/24/32`（上限 `24/36/48`、15min）收紧至 **`12 / 18 / 24`**（上限 **`18 / 27 / 36`**，`max_empty_time_millis=600000` 10min），快速回笼空壳进程内存。
+- **【P0 5 份实机报告深度压榨、防误杀与漂移自愈（新增 4 款认证 -> 39 机型认证）】**：
+  - **一加 12 (`PJD110` / `OP5929L1`，ColorOS 17 16G)**：新增非游戏/非桌面期 `com.coloros.smartsidebar:edgepanel`（`adj=100`, **`173.6 MB`** Anon / 0 Swap -> 保留 `32 MB` 地板，无损压出 ~140 MB）；将 `com.android.settings` / `com.android.settings:*`（`91.2 MB`）与 `com.oplus.notificationmanager`（`72.4 MB`）纳入 `adj>=700` 无损冷页瘦身；前台游戏护航新增 `com.dogbytegames.otrnext`、`com.rusergames.overpeak`。
+  - **REDMI K100 Pro Max (`M098FE` / `songyuan`，HyperOS 4.0 `OS4.0.9.0` 复测深化)**：全栈高危补护 HyperOS 4.0 官方小米输入法 **`com.xiaomi.type`**（`default_ime`, `94.1 MB`）进入 `packages.json`、`is_known_ime_pkg()` 及 App/WebUI 防变砖红线 `HARD_UNDISABLEABLE`；新增 `com.xiaomi.aicr:coreService`（`adj=100`, `62.9 MB` -> `24 MB` 地板）与 `com.miui.wmsvc`（`uid=1000`, `57.5 MB` -> `uid1000_oem_64`）；`ksu/check.sh` 识别 HyperOS 滑动动态水位 `persist.miui.slide.wmark=70` 消除误报 FAIL。
+  - **realme Neo8 (`RMX8899` / `RE6402L1`，ColorOS 17 16G SM8845 Linux 6.12)**：正式认证（原厂关 MGLRU 安全适配 + 支付宝沙箱子进程与设置后台瘦身），前台游戏护航新增 `com.mudgames.dirtontires`。
+  - **OPPO Find X8s (`PKT110` / `OP5DCBL1`，ColorOS 17 16G MT6991 `dsh-rootd`)**：`src/ballast_sysfs.c` `guard_vm_drift()` 新增 `vfs_cache_pressure=100` 与 `dirty_ratio=15` 主动防漂移锁定自愈（彻底消除 `c17_performance` 篡改导致的 `check.sh` 2 项 FAIL）；`com.heytap.health` 主进程纳入 `adj>=700` 无损瘦身（严守精确匹配不伤 `:transport`）；前台护航新增腾讯先锋云游戏 `com.tencent.gamematrix.ngr`。
+  - **Redmi K50 至尊版 (`22081212C` / `diting`，MIUI 14 Android 13 12G SM8475)**：`com.mi.health` 主进程纳入 `adj>=700` 深度缓存无损瘦身（严守精确匹配不伤 `:device`）；全栈保护穿戴表盘 `tech.pingx.watchface`；前台护航新增 `com.gnsbt.Shgame.bilibili`。
+
+## Oxygen_r7 (versionCode 1056) — `realme GT7 (RMX6688 / RE602AL1)` 深度适配 + ZRAM 压缩算法锁定 5 层根因闭环修复（35 机型认证）
+- **【P0 根治“ZRAM 压缩算法锁定不生效、自动切换回其他算法”全链路 5 层闭环】**：
+  - **1. 双配置先行持久化**（`ksu/switch_zram_alg.sh`）：将 `sync_conf_zram_alg "$REQ_ALG"` 提前至 `calc_headroom_ok` / `swapoff` / `reset` 之前执行，并同步写入 `ksu_mem_opt.conf` 与 `/data/system/ballast/lsp.conf`（通过 `ballast_daemon lsp-set ZRAM_ALG`），彻底根治因内存余量不足熔断（`deferred_low_mem`）或设备忙失败时日志提示“已保存配置”却实际未落盘，以及 `lsp.conf` 残留 `ZRAM_ALG=auto` 重启/重载时反覆写用户锁定的缺陷；非 `mtk_zram` 硬件锁场景下不再因瞬态核锁抹除用户意图。
+  - **2. Sysfs `comp_algorithm` 权限锁 + 20s 异步漂移自愈**（`ksu/service.sh` + `ksu/switch_zram_alg.sh` + `ksu/uninstall.sh`）：用户显式锁定非 `auto` 算法且开启冲突屏蔽时自动 `chmod 0444 /sys/block/zram0/comp_algorithm` 拦截外部性能模块/厂商服务偷改（写入前与卸载时自动恢复 `0644`）；开机 20s 异步复查补齐 `comp_algorithm` 漂移检测，即便外部模块（如 `extreme_gt_ab`）或 ColorOS `osense.compress` 保持 `disksize` 不变仅篡改压缩算法也能即时拉起安全热切自愈。
+  - **3. Pure-C 守护运行态主动防漂移自愈锁**（`src/ballast_core_logic.h` + `src/ballast_sysfs.c` + `src/ballast_main.c`）：新增 `should_heal_zram_alg_drift_core()` 与 `guard_zram_alg_drift()`，每 60s 巡检用户显式锁定的非 `auto` 算法，运行中若被外部篡改且无前台护航/临时 Root/硬件锁/核锁/切换锁冲突，按 180s 冷却与单算法最多 3 次上限自动异步热切自愈并计入 `VM_REPAIRS`。
+  - **4. 升级跨文件保留 App 锁定算法**（`ksu/customize.sh`）：升级读旧配置时同步读取 `/data/system/ballast/lsp.conf` 中的 `ZRAM_ALG=`，避免 App 内锁定的算法在刷入更新包后丢失回退为 `auto`。
+  - **5. App 遥测双向同步防反覆写**（`apk/src/com/ballast/lsp/MainActivity.java`）：即使 `ksuOverridesModified=true`，在非 App 主动热切 8s 窗口外检测到守护 `ZRAM_ALG_CONF` 发生外部变更（WebUI/CLI 锁定）时自动同步至本地 `conf.zramAlg` 并持久化，杜绝后续操作其他开关时反把外部锁定冲回 `auto`。
+- **【P0 `realme GT7 (RMX6688 / RE602AL1)` 深度适配与 ColorOS 17 `adj=100` 172M+ 无损压榨（35 机型认证）】**：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 在非游戏期新增 3 项 ColorOS 17 `adj=100` 无损 `MADV_PAGEOUT` 压榨目标（零冻结零查杀，保留温热地板）：`com.oplus.pantanal.ums`（`106.9 MB` Anon / 0 Swap -> 保留 `32 MB` 地板，流体云交互零影响）、`com.heytap.accessory`（`85.1 MB` Anon / 0 Swap -> 保留 `28 MB` 地板，手表耳机蓝牙不断联）、`com.oplus.midas`（`uid=1000`, `64.5 MB` Anon / 0 Swap -> 保留 `24 MB` 地板），单机额外无损压出 **~172 MB RssAnon**；
+  - `policy/packages.json`：全栈核心保护新增 `com.android.rm.globalgames.overlay`（realme 游戏助手覆层）；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **35 款 realme GT7 (`RMX6688` / `RE602AL1`，天玑 9400+ 12G · ColorOS 17 · Linux 6.6.118 · zstdn 4.41x)**。
+
 ## Oxygen_r6 (versionCode 1055) — 全链路深度自检 18 项 P0–P2 核心缺陷修复与安全加固（34 机型认证）
 - **【P0 级安全/防漏冻/数据一致性缺陷修复 (4 项)】**：
   - **禁用名单恢复启用追踪修复**（`BridgeClient.java` + `ksu/webroot/app.js`）：改用 `awk -v p="$p" '$0 != p'` 替代 `grep -Fvx && mv`，彻底修复取消禁用**最后一个**应用时 `grep` 返回 1 导致记录残留及 `.tmp` 泄漏的问题；针对 `system_server` 属主的 `/data/system/ballast/user_disabled` 改用根安全临时文件 + `cat > "$UD"` 原地覆写，杜绝 root `mv` 篡改属主/SELinux 上下文导致后续零 Root 写入失败。
