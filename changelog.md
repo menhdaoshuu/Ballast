@@ -1,5 +1,228 @@
 # Ballast (压舱石) Changelog
 
+## Fluorine_r17 (versionCode 1075) — `一加 Ace 5 (PKG110)` + `OPPO Find X8 Ultra (PKJ110)` + `一加 Ace 3 (PJE110)` 三机 ColorOS 17 深度适配 + WebView/日历 Provider 零冻醒风暴根修 + `packageinstaller`/`permissioncontroller`/`lockassistant` 深度缓存无损压榨（56 机型认证）
+- **【P0 跨机型共享 WebView & 日历 Provider 零冻醒风暴根修（消除 `252–298 ms` 解冻与同步 Binder 阻塞）】**（`一加 Ace 5 PKG110` & `OPPO Find X8 Ultra PKJ110` 第 9.1 节实机日志联合捕获）：
+  - `policy/packages.json`（SSOT）：将系统共享 WebView 提供方 `com.google.android.webview` / `com.android.webview` 与日历内容提供方 `com.android.providers.calendar` 纳入 `default_whitelist` 与 `lsp.core_protected`，彻底根除多应用共享 WebView 反复冻醒（峰值 `298 ms`）以及 `com.android.providers.calendar` 冻后导致 `com.coloros.calendar` 连续 6 次同步 Binder 延迟与 `292 ms` 解冻尖峰；同时保持日历 Provider `64MB` 软笼与 `trim_idle_isolated_webview_subprocs()` 对 `uid 90000..99999` 闲置隔离渲染沙箱（`sandboxed_process*`）的按需无损清理不受影响。
+- **【P0 深度缓存零换出大户无损压榨 + 三机生态组件全护航】**（`一加 Ace 3 PJE110` + `一加 Ace 5` + `Find X8 Ultra`）：
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增收编 `com.android.packageinstaller`（`一加 Ace 3` `adj=905` 实测 `130.5M Anon / 0M Swap`）、`com.coloros.lockassistant`（ColorOS 17 强保护不可禁用进程 `118M RES`）、`com.android.permissioncontroller` / `com.google.android.permissioncontroller`（`adj=945`, `36M+` Anon）及 `com.android.providers.calendar`（严格仅在 `adj>=700` 深度缓存期执行无损 `MADV_PAGEOUT`，零冻结零杀）；
+  - `policy/packages.json`：新增保护 `com.littlecodesauce.oplusroot`（Oplus-Multi-Root）、`io.github.chimio.inxlocker`（InxLocker）、`com.ksu.betawatch`、`com.rosan.installer.x.revived`（InstallerX Revived）、`nodomain.freeyourgadget.gadgetbridge`（Gadgetbridge 开源穿戴伴侣）、`com.reqable.android`（Reqable 抓包代理）与 `cn.astriafr.acobattery`（AcoBattery 电池监控，避免被 `o-kill` 误杀）；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **55 款 `一加 Ace 5 (PKG110 / OP5D2BL1，骁龙 8 Gen 3 12G · ColorOS 17 · Linux 6.1)`** 与第 **56 款 `OPPO Find X8 Ultra (PKJ110 / OP5DD3L1，骁龙 8 至尊版 16G · ColorOS 17 · Linux 6.6)`**，并更新 `一加 Ace 3 (PJE110 / OP5CF9L1)` 二次深配记录。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r17` 原生 C 自检（`--test-fluorine-r17`, `rc=1206`）、`BallastPolicyTest` 56 机型断言与离线 Shell 校验；同步更新 `update.json` (`1075`) 与 `changelog.md`。
+
+## Fluorine_r16 (versionCode 1074) — 更新升级黑白名单零重置全链路根修（双轨 SharedPreferences 镜像 + `system_server` 零 Root 回填 + 用户禁用名单与自定义黑名单全路径防覆写）
+- **【P0 白名单与 App 设置更新重置根修】**：
+  - `BridgeClient.java`：新增 `ballast_prefs_local`（`MODE_PRIVATE`）时间戳双轨镜像存储与自动恢复逻辑——彻底解决 LSPosed `MODE_WORLD_READABLE` 重定向路径（`/data/misc/<uuid>/prefs/`）与 APK 覆写升级后未重启/未勾选自钩时回退 `MODE_PRIVATE`（`/data/user/0/.../shared_prefs/`）双轨分裂导致的白名单清零与开关复位问题；
+  - `SettingsBridgeServer.java` + `MainActivity.java` + `MainDialogsController.java`：新增零 Root `ACT_GET_CONF` 配置回填通道，App 启动或打开白名单弹窗时自动从 `system_server` / 磁盘 `/data/system/ballast/lsp.conf` 同步实时配置，杜绝空 prefs 反向清空磁盘白名单；
+  - `BallastPolicy.java` + `BallastHookEntry.java` + `BridgeClient.java`：引入 `whitelistModified` 显式修改标记，未在 App 主动编辑白名单时，`mergeBootLspConf()`、开机桥接同步与 `su` 兜底写入均完整保留磁盘/WebUI 已有 `USER_WHITELIST` 与 `ENABLE_RECENTS_MEM`（用户主动清空仍正常生效）；
+  - `ksu/webroot/app.js`：WebUI 读取 `USER_WHITELIST` 改为对 `ksu_mem_opt.conf` 与 `lsp.conf` 取并集去重（与纯 C 引擎 `merge_pkg_list()` 口径一致），彻底消除 `lsp.conf` 空行遮盖 `ksu_mem_opt.conf` 白名单的问题。
+- **【P0 黑名单（应用禁用名单 + 自定义 `BG_DENY_PKGS` / `DISABLE_PKGS` / `RESTRICT_PKGS`）更新重置根修】**：
+  - `ksu/common.sh` + `ksu/customize.sh` + `ksu/service.sh`：新增 `ballast_is_user_disabled()` 与 `ballast_collect_user_disabled_list()` 统一校验 `/data/system/ballast/user_disabled` 与 `/data/adb/ballast/user_disabled_pkgs`（内置与 Java/WebUI 一致的防变砖红线），升级与开机保护包自愈循环不再将用户在「应用禁用名单」中主动禁用的非核心应用（如小布助手/钱包/侧边栏/负一屏等）强行 `pm enable` 还原；
+  - `ksu/customize.sh`：即使升级时按 `[音量-]` 选择「重新逐项配置」，也自动保留用户在 `BG_DENY_PKGS` / `DISABLE_PKGS` / `RESTRICT_PKGS` 中手动添加的第三方自定义包名（同步修复升级完成日志版本号文案）；
+  - `BridgeClient.java` + `ksu/webroot/app.js` + `ksu/uninstall.sh`：WebUI 与 Root 兜底禁用/恢复同步维护 `/data/adb/ballast/user_disabled_pkgs`，卸载时自动合并恢复保持 100% 可逆还原。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r16` 原生 C 自检（`--test-fluorine-r16`, `rc=1205`）、`BallastPolicyTest` 4 项 `mergeBootLspConf`/`mergePkgSpaceLists`/`extractLspConfValue` 断言与离线 BusyBox 实测用例；同步更新 `update.json` (`1074`) 与 `changelog.md`。
+
+## Fluorine_r15 (versionCode 1073) — `一加 13T (PKX110 / OP60F5L1)` ColorOS 17.0.2 深度适配 + `securitypermission` 122M / `weather2` 108M / `contacts` 98M 深度缓存压榨 + `ziyu` 共存（54 机型认证）
+- **【P0 ColorOS 17 三大深度缓存大户无损压榨（合计 `328 MB` RssAnon）】**（`一加 13T PKX110` 实机第 6.2/6.3 节捕获）：
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增收编 `com.oplus.securitypermission`（`uid=1000`, `adj=905`, `122.1M` RssAnon）、`com.coloros.weather2`（`adj=800`, `107.9M` RssAnon）与 `com.android.contacts`（`adj=800`, `97.7M` RssAnon），严格仅在深度缓存 `adj>=700` 且非活动态时执行无损 `MADV_PAGEOUT`（零冻结零杀、绝不触碰前台权限弹窗/拨号/联系人活跃态）。
+- **【P1 多调度透明共存、游戏护航与 54 机型认证】**：
+  - `policy/packages.json` + `ksu/{service,customize,start_temp_root}.sh`：`coexist_perf_regex` 新增识别 `ziyu` 调度模块，与 `YH_YC` / `asoul_affinity_opt` / `extreme_gt` / `fgetpriority` / `uvctl` 透明共存并锁稳 VM 参数；
+  - `src/ballast_main.c` + `BallastPolicy.java`：游戏前台零抖护航新增 `com.baitian.aqcs.aqcssy.nearme.gamecenter`（奥奇传说手游）；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **54 款机型 `一加 13T (PKX110 / OP60F5L1，骁龙 8 至尊版 12G · ColorOS 17.0.2 · Linux 6.6 · zstdn_o)`**。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r15` 原生 C 自检（`--test-fluorine-r15`, `rc=1204`）、`BallastPolicyTest` 54 机型断言与离线 Shell 校验；同步更新 `update.json` (`1073`) 与 `changelog.md`。
+
+## Fluorine_r14 (versionCode 1072) — `OPPO Find X9s Pro (PME110 / OP61C1L1)` 天玑 9500 深度适配 + `uxdesign` 139M 无损压榨 + `ColorosFreeze`/`Cirno`/`Mubei`/`CZero` 冲突识别（53 机型认证）
+- **【P0 ColorOS 17 `com.oplus.uxdesign` (`139.0 MB` RssAnon · `adj=975`) 深度缓存无损压榨】**（`OPPO Find X9s Pro PME110` 实机第 6.2 节捕获）：
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增收编 `com.oplus.uxdesign`，仅在深度缓存 `adj>=700` 且非活动态时执行无损 `MADV_PAGEOUT`（零冻结零杀、保留完整保护，单进程立省 ~`110 MB` 物理运存且主题/图标切换零卡顿）。
+- **【P0 第三方墓碑 / 冻结器模块与 App 全量冲突识别】**（`PME110` 实机捕获 `ColorosFreeze v10` 抢占 `/sys/fs/cgroup/frozen` 冻结微信/KSU 导致 10s 解冻毛刺，及 `com.mubei.android` / `com.web.czero` / `io.github.adkimsm.cirno`）：
+  - `policy/packages.json` + `ksu/{service,customize,start_temp_root}.sh`：`conflict_shield_regex` 新增 `coloros[_-]?freeze|cirno`；
+  - `src/ballast_proc.c` (`is_conflict_tombstone_app_pkg()`) + `ksu/service.sh`：冲突应用纯告警列表新增 `com.mubei.android`、`com.web.czero`、`io.github.adkimsm.cirno`，透明提示用户关闭多墓碑抢占而不擅自禁用。
+- **【P1 液态玻璃桌面 / 定制键盘护航与 53 机型认证】**：
+  - `policy/packages.json` + `src/ballast_proc.c`：保护 `com.dafeiyu.liquidglass.desktop.launcher`（液态玻璃桌面）与 `plugin2.htetznaing.com.oppo.qemu.keyboard`（OPPO 定制键盘插件）；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **53 款机型 `OPPO Find X9s Pro (PME110 / OP61C1L1，天玑 9500 16G · ColorOS 17.0.2 · Linux 6.12 · hwonly 硬件 ZRAM)`**。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r14` 原生 C 自检（`--test-fluorine-r14`, `rc=1203`）、`BallastPolicyTest` 53 机型断言与离线 Shell 校验；同步更新 `update.json` (`1072`) 与 `changelog.md`。
+
+## Fluorine_r13 (versionCode 1071) — `Note 11T Pro (xaga)` / `K30 Pro 6G 移植 (lmi)` / `一加平板 2 Pro (OPD2413)` / `一加 Ace 7 Pro (PMS110)` 四机深配 + 天玑 `mm_stat` 64位下溢根修 + 6G 6144M 校准（52 机型认证）
+- **【P0 天玑 / Linux 5.10 ZRAM `mm_stat` 字段 2 (`compr_data_size`) 64 位下溢根修】**（`Redmi Note 11T Pro xaga` MT6895 实机第 3 节捕获：`mm_stat` 字段 2 下溢为 `18446744071580141854`，导致原解析丢弃整行并回报 `zram_orig_mb=0 / zram_ratio=0.00`）：
+  - `src/ballast_core_logic.h` + `src/ballast_cli.c`：新增无依赖函数 `sanitize_zram_mm_stat_core()`，统一防护字段 1（荣耀 Hyperhold）与字段 2（天玑 5.10）64 位计数下溢，当 `compr_data_size > 1TB` 时自动以健康的字段 3 `mem_used_total` 兜底恢复准确压缩比（`xaga` 实测 `3444M / 960M = 3.59x`）；
+  - `src/ballast_sysfs.c`：`parse_zram_mm_stat_saturation()` 补齐 `compr > 0 && compr <= 1TB` 边界防护，杜绝异常计数干扰 ZRAM 碎片判定；
+  - `ksu/ballast_probe.sh` & `ksu/system/bin/ballast_probe`：同步修复 `_sample_metrics_line` 与第 3 节 `mm_stat` 格式化输出，彻底消除 `17592186042385.2MB / ratio=0.00x`。
+- **【P0 6GB 小内存专属 ZRAM 校准 + 崩溃循环守护精准止损】**（`Redmi K30 Pro 6G` 移植 HyperOS 4.0 `lmi` 实机 `MemTotal=5599 MB`）：
+  - `ksu/service.sh` & `ksu/check.sh`：`RAM_TIER="8g"` + `ZRAM_PERCENT>=100` 针对 `MemTotal <= 6.25G`（6GB 机型）自动匹配 `6144 MB`（`4GB` 匹配 `4096 MB`）而非强配 `8192 MB`（146% 过度换出），同步消除 `check.sh` 误报 `预期 8192 MB`；
+  - `ksu/service.sh`：`stop_log_daemons()` 新增停用纯用户态抓包日志 `vendor_tcpdump`（`xaga` 捕获），并新增移植老内核 ROM 精准止损：仅当 `init.svc.iorapd = restarting`（崩溃循环）时执行 `stop iorapd`，绝不误触健康运行的 `iorapd`。
+- **【P1 四机高占用无损内存压榨与 52 机型认证】**：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 新增收编 `com.coloros.phonemanager`（`OPD2413` 8G 平板 `adj=250` `76.3M` Anon / `116.1M` PSS，离前台+非游戏 `>=64M` 留 `32M` 温热地板）与 `com.bytedance.android.doubaoime:push` / `:sandboxed_process*`（`PMS110` 豆包输入法附属子进程 `63M+73M=136M` Anon，`>=56M` 留 `28M` 地板、100% 零触碰主输入法进程）；
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()`（严格 `adj>=700` 无损换出）新增 `com.milink.crossdeviceservice`（`53M`）、`com.xiaomi.vtcamera`（`41.5M`）、`com.android.htmlviewer:remote`（`48.1M`）、`com.oplus.pantanal.ums:uiSetting`（`36.2M`）、`com.coloros.colordirectservice`（`34.1M`）；
+  - `policy/packages.json` + `src/ballast_proc.c` + `src/ballast_main.c` + `BallastPolicy.java`：SSOT 保护第三方输入法 `io.github.howard20181.ime`、第三方桌面 `com.droiddeck.launcher` / `app.halotv.launcher` / `com.xiaoshaoji.launcher` 与 `com.oplus.game.empowerment.folder`；游戏前台护航新增 `com.tencent.tmgp.codev`（无畏契约手游）、`com.kiloo.subwaysurf`、`com.netease.x19`；
+  - `BallastPolicy.CERTIFIED_DEVICES` 认证升级至 **52 款机型**（新增 `#50 Redmi Note 11T Pro (22041216C/xaga)`、`#51 Redmi K30 Pro 6G 移植 (lmi)`、`#52 一加平板 2 Pro (OPD2413/OP615EL1)`，并同步升级 `一加 Ace 7 Pro (PMS110)` 永久+临时 Root 双验证）。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r13` 原生 C 自检（`--test-fluorine-r13`, `rc=1202`）、宿主 C `sanitize_zram_mm_stat_core` 单测、`BallastPolicyTest` 52 机型断言与 6G ZRAM 离线 Shell 校验；同步更新 `update.json` (`1071`) 与 `changelog.md`。
+
+## Fluorine_r12 (versionCode 1070) — `一加 Ace 6T (PLR110)` ColorOS 16.1 `dsh-rootd` 临时 Root 二轮深配 + 微信 `:hotpot` 96M / 小布 `107M`+`:aiCall` `97M` 压榨 + `fuckgetpriority`/`ColorX`/`uvctl` 共存
+- **【P0 微信 `:hotpot..` (`95.9 MB` PSS / `83.1 MB` Anon) 闲置子进程精准治理】**（`一加 Ace 6T` ColorOS 16.1 实机第 6.2 节捕获）：
+  - `src/ballast_freeze.c`：`classify_idle_subproc_sig()`（`is_wc_pkg`）新增匹配 `:hotpot`（微信隔离沙盒/热更新子进程），`adj=250..599` 无损 `MADV_PAGEOUT`、`adj>=600` 温和 `SIGTERM` 清理，零影响微信主进程与 `:push` 消息接收。
+- **【P0 ColorOS 16.1/17 小布语音 `107.4M` (`adj=100`) & `:aiCall` `96.7M` (`adj=975`) 无损压榨】**：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 新增收编常驻 `adj=100` 的 `com.heytap.speechassist`（录音采集门控 + 非游戏期 `>=72 MB` 触发无损 `MADV_PAGEOUT`，保留 `36 MB` 温热地板，零冻结零杀、语音唤醒零卡顿）；
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增 `com.heytap.speechassist:` 前缀，捕获深度缓存 `adj=975` 的 `com.heytap.speechassist:aiCall`（`96.7 MB` RssAnon / `0 MB` Swap）无损换出。
+- **【P1 代理与第三方模块透明共存】**：
+  - `policy/packages.json`：新增保护 `com.github.surfing`（Surfing Clash/Sing-box 代理防断连）与 `com.oplus.voice.crs`；
+  - `policy/packages.json` + `ksu/{service,customize,start_temp_root}.sh`：`coexist_perf_regex` 扩展 `(f|fuck)getpriority|colorx|uvctl`，全面识别 `fuckgetpriority`、`ColorX`、`uvctl` 共存；
+  - `BallastPolicy.CERTIFIED_DEVICES`：`一加 Ace 6T (PLR110 / OP6117L1)` 认证扩展为 `ColorOS 16.1 / 17` 永久 + `dsh-rootd` 临时 Root 双验证。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r12` 原生 C 自检（`--test-fluorine-r12`, `rc=1201`）、`BallastPolicyTest` 与离线 Shell 校验；同步更新 `update.json` (`1070`) 与 `changelog.md`。
+
+## Fluorine_r11 (versionCode 1069) — `Xiaomi 14 (23127PN0CC / houji)` HyperOS 4.0 深度压榨适配 + 小爱 231M / 豆包 `:miniappX` 160M / 运动健康 `:device` 84M 瘦身（49 机型认证）
+- **【P0 HyperOS 4.0 常驻 `adj=100/200` 语音与穿戴大户无损压榨】**（`Xiaomi 14 houji` 实机第 6.2 节捕获）：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 新增收编 `com.miui.voiceassist`（小爱同学，实测常驻 `adj=100`、`231.5 MB` RssAnon / `2.6 MB` Swap，录音采集门控 + 非游戏期 `>=96 MB` 触发无损 `MADV_PAGEOUT` 并保留 `48 MB` 温热地板，零冻结零杀、语音唤醒零卡顿，单进程额外压出 ~`183 MB` RssAnon）；
+  - `src/ballast_reclaim.c`：同步收编 `com.mi.health:device`（小米运动健康穿戴守护，实测 `adj=200`、`83.7 MB` RssAnon / `1.8 MB` Swap，非游戏期 `>=56 MB` 触发无损 `MADV_PAGEOUT` 并保留 `28 MB` 温热地板，零冻结零杀、手环/手表蓝牙 100% 不断联）。
+- **【P0 豆包 AI (`com.larus.nova`) `:miniappX` (`160.2 MB` RssAnon) 子进程分级治理 + 49 机型认证】**：
+  - `src/ballast_freeze.c`：`classify_idle_subproc_sig()` 与 `trim_wechat_idle_subprocs()` 新增收编 `com.larus.nova` 的 `:miniapp*` 与 `sandboxed_process*`（`:miniapp*` 走交互小程序高保活档：`adj=250..899` 仅无损 `MADV_PAGEOUT`，仅 `adj>=900` 深度缓存期清理，100% 跳过 `:push`）；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **49 款 Xiaomi 14 (`23127PN0CC` / `houji`，骁龙 8 Gen 3 12G · HyperOS 4.0 Android 17 · Linux 6.1 · v1/v2 混合拓扑)**。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r11` 原生 C 自检（`--test-fluorine-r11`, `rc=1200`）、`BallastPolicyTest` 49 机型断言与离线 Shell 校验；同步更新 `update.json` (`1069`) 与 `changelog.md`。
+
+## Fluorine_r10 (versionCode 1068) — `Xiaomi MIX Fold 4 (24072PX77C / goku)` HyperOS 4.0 深度压榨适配 + 传送门 132M / AICR 子进程瘦身 + `dev.os4.fps` 零 Binder 风暴（48 机型认证）
+- **【P0 HyperOS 4.0 传送门 `132.5M` & `com.xiaomi.aicr:*` 子进程无损压榨】**（`Xiaomi MIX Fold 4` 实机第 6.2/9.1 节捕获）：
+  - `src/ballast_reclaim.c`：`run_smart_cold_page_pass()` 新增收编 `com.miui.contentextension`（`adj=200`、`132.5 MB` RssAnon / `54.7 MB` Swap，非游戏/相机期间 `>=64 MB` 触发无损 `MADV_PAGEOUT`，保留 `32 MB` 温热地板，零冻结零杀，单进程额外释放约 `~100 MB` RssAnon）；
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增 `com.xiaomi.aicr:` 前缀，全面覆盖 `com.xiaomi.aicr:agentProvider`（`adj=925`、`85.2 MB` RssAnon）与 `com.xiaomi.aicr:actionprovider`（`adj=935`、`211 MB` PSS）在 `adj>=700` 深度缓存期无损压实。
+- **【P0 根治 `dev.os4.fps` / `hyperprivacyguard` 63 次同步 Binder 延迟刷屏 + HyperOS 4.0 折叠生态护航】**：
+  - `policy/packages.json`：新增保护 `dev.os4.fps`（原日志累计 63 次同步 Binder 延迟）、`io.github.hyperprivacyguard`、`com.miui.home.kashi.ext`（桌面扩展）、`io.github.silverpoetry.hyperos.aodbridge`、`com.Roselia.Aod`、`io.github.leset0ng.hypertorchisland`、`com.leon.superisland`、`cn.yin.island`、`com.auto.island.pro`、`dev.island.iosanim` 与 `com.sohu.inputmethod.sogou.vivocar`；
+  - `policy/packages.json` + `ksu/{service,customize,start_temp_root}.sh`：`coexist_perf_regex` 新增 `ultra[_-]?performance|yhgames`，透明共存 `ultra_performance` 与 `YHGames`（保留其 CPU/游戏调度并锁定 Ballast VM 参数）；
+  - `src/ballast_main.c` + `BallastPolicy.java`：游戏前台零卡顿护航新增《王国保卫战 6》(`kingdomrush6.genesis`)、《白色情人节》(`whiteday.game`)、`com.hermes.j1game`、`com.tencent.game.SSGame`、`com.qqgame.hlddz`；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **48 款 Xiaomi MIX Fold 4 (`24072PX77C` / `goku`，骁龙 8 Gen 3 16G · 折叠双屏 · HyperOS 4.0 · Linux 6.1 · v1/v2 混合拓扑 · zstd 3.54x)**。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r10` 原生 C 自检（`--test-fluorine-r10`, `rc=1199`）、`BallastPolicyTest` 与离线 Shell 回归断言；同步更新 `update.json` (`1068`) 与 `changelog.md`。
+
+## Fluorine_r9 (versionCode 1067) — 荣耀 MagicOS 临时 Root（含软重启后久用）突然死机重启全链路根修
+- **【P0 根治荣耀 MagicOS 临时 Root（纯临时 Root + 软重启 LKM）用一段时间后突然死机重启】**（对照稳定基线 `Nitrogen_r15/r16` 逐行 Diff 定位）：
+  - **6 节点 Hyperhold + MagicOS 全量探测**（`src/ballast_sysfs.c` + `ksu/common.sh`）：`is_hyperhold_eswap_active()` 与 `ballast_is_hyperhold()` 从仅 2 节点扩展至 6 节点（补齐 `/sys/block/zram0/hyperhold_enable`、`/sys/block/zram0/hyperhold_report`、`/dev/memcg/memory.hyperhold_stat`、`/proc/sys/vm/hyperhold_enable`）；C 侧新增零开销缓存函数 `is_magicos_or_hyperhold_fast()`（额外识别 `ro.build.version.magic`、`/proc/iaware_mem`、`/dev/memcg/memory.zswapd_pressure_show`），覆盖新版 MagicOS 与关闭智慧运存的场景；
+  - **Hyperhold `zram0` 全链路防 `swapoff`/`reset=1` 内核恐慌**（`src/ballast_sysfs.c` + `ksu/start_temp_root.sh`）：`is_zram_hw_locked_live()` 在 Hyperhold 下直接返回 `true`（杜绝 `guard_zram_alg_drift()` 60s 周期误触发热切脚本），`start_temp_root.sh` 同步豁免 Hyperhold `zram0` 的 `--zram`/`mem_limit`/`compact` 写入；
+  - **MagicOS/Hyperhold 全模式严格对齐 `Nitrogen_r15/r16` 零重启边界**（`src/ballast_core_logic.h` + `src/ballast_proc.c` + `src/ballast_cage.c` + `src/ballast_freeze.c`，**零影响 ColorOS/HyperOS/OriginOS/Flyme/OneUI 满血压榨**）：
+    1. `is_idle_cached_freeze_sweep_allowed_core()`：在 MagicOS/Hyperhold 上关闭 `Oxygen_r9` 引入的 5 分钟周期盲冻巡检（前台切后台正常墓碑冻结 100% 保留），杜绝误冻荣耀后台系统/合作组件触发 `iaware`/Watchdog 死机重启；
+    2. `is_bg_svc_reclaim_allowed_core()`：在 MagicOS/Hyperhold 上关闭 `Nitrogen_r22` 新增的 `adj=400..699 / 800..899` 不可冻后台服务回收（避免在荣耀 v1 `/dev/memcg` 上回落触发 `/proc/<pid>/reclaim` 或 `MADV_PAGEOUT` 导致 Hyperhold `zswapd` 死锁）；
+    3. `should_use_strict_r16_uid_safety_core()`：`uid_inspect_reclaim_safety()` 在 MagicOS/Hyperhold 上恢复 `Nitrogen_r16` 严格 `adj>=600`（跳过 `adj=500/800`）UID 软笼/回收门控；
+    4. `is_temp_root_oem_madvise_allowed_core()` 与 `is_v1_soft_cage_madvise_adj_ok_core()`：在 MagicOS/Hyperhold 上跳过 `Nitrogen_r23` 临时 Root `uid=1000`/OEM `MADV_PAGEOUT` 并将 v1 软笼地板维持在 `adj>=500`。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r9` 原生 C 自检（`--test-fluorine-r9`, `rc=1198`）、宿主 C 逻辑单元测试与离线 Shell 回归断言；版本升级至 `Fluorine_r9` (`versionCode=1067`)。
+
+## Fluorine_r8 (versionCode 1066) — `一加 Ace 6T` / `realme GT7 Pro` / `OPPO Find X9 Ultra` 深配 + 白名单全量穿透根修 + 荣耀 Hyperhold 防重启加固（47 机型认证）
+- **【P0 根治“白名单/禁用名单找不到已安装应用” 4 层全链路修复】**：
+  - **根因**：国产 ROM（ColorOS/HyperOS/OriginOS/MagicOS）在未授予 `com.android.permission.GET_INSTALLED_APPS` 时不会抛错或返回空表，而是静默截断 `pm.getInstalledApplications()` 仅返回极少数系统包；同时大量玩家安装了 `hma_oss_zygisk`（隐藏应用列表），若规则覆盖 `com.ballast.lsp` 也会导致第三方应用在列表中消失；
+  - **4 层根修**（`AndroidManifest.xml` + `BridgeClient.java` + `SettingsBridgeServer.java` + `MainDialogsController.java` + `LiquidGlassOverlay.java`）：
+    1. Manifest 增补 `com.android.permission.GET_INSTALLED_APPS` 声明；
+    2. `SettingsBridgeServer` 新增零 Root `system_server` (`uid=1000`) 桥接动作 `ACT_LIST_APPS`，直接以系统身份枚举全部已安装应用并交叉校验 `/data/system/packages.list`，**100% 穿透 OEM 隐私截断与 HMA 隐藏**；
+    3. 本地同步合并 `MATCH_ALL|MATCH_DISABLED_COMPONENTS` + `ACTION_MAIN/CATEGORY_LAUNCHER` 活动查询，并在无 LSPosed 桥接且检测到列表疑被截断（用户应用 `<5`）时按需触发只读 `packages.list` 兜底；
+    4. 白名单搜索框新增无结果时一键 **「＋ 手动添加包名」** 按钮及权限/HMA 排查引导。
+- **【P0 荣耀 MagicOS Hyperhold 防重启主动加固】**：
+  - `ksu/service.sh` (`setup_zram`) 与 `ksu/switch_zram_alg.sh` 新增 `ballast_is_hyperhold` 守卫：检测到荣耀/华为 Hyperhold (`eswap`) 引擎且 `zram0` 已挂载时原地安全保留，严禁执行 `swapoff` + `reset=1` 避免 Hyperhold 内核 `bio/eswap` 引用崩溃重启；
+  - `src/ballast_core_logic.h` (`is_hyperhold_oem_sweep_exempt_core()`) + `src/ballast_freeze.c`：在 Hyperhold 环境下，空闲缓存定期巡检自动豁免 `com.hihonor.*` / `com.huawei.*` / `com.honor.*` 系统服务，防止冻结未收录荣耀组件触发 `iaware`/Watchdog 重启。
+- **【P0 三份 ColorOS 17 实机报告深度压榨 + 47 机型认证】**：
+  - **`realme GT7 Pro (RMX5090 / RE602CL1)`**（第 47 款认证 · 骁龙 8 至尊版 16G Linux 6.6）：`classify_idle_subproc_sig()` 补齐快手极速版实测 `810 MB` 泄漏子进程（`:kwv_sandboxed`、`:mini`、`:commonMiniService`、`:messagesdk`，其中 `:mini*` 走小程序高保活档）；保护微信推送转发助手 `com.smjcco.wxpusher`；
+  - **`一加 Ace 6T (PLR110 / OP6117L1)`**（第 46 款认证 · 骁龙 8 Gen 5 12G Linux 6.12，已实测 `Fluorine_r7` `dynamic_swappiness=180 0 180 0` / `VM_REPAIRS=0` / 峰值解冻 `37ms`）：新增 `com.oplus.dmp:main`（`adj=100`, `91.8M` Anon）非游戏无损 `MADV_PAGEOUT`（保留 `24M` 温热地板）；
+  - **`OPPO Find X9 Ultra (PMA110 / PMA120 / OP61BDL1)`**（骁龙 8 Elite Gen 5 16G Linux 6.12 `dsh-rootd` 临时 Root）：将 `com.oplus.wallpapers`（`adj=900`, **`315.4M` Anon / `0.9M` Swap**）与 `com.oplus.aiunit:*`（`:worker54` `151.7M` PSS）纳入 `is_cached_oem_ui_cold_target()`（`adj>=700` 无损冷页换出，兼顾临时/永久 Root）；新增 `com.oplus.gesture`（`adj=100`, `94.3M` Anon -> `32M` 温热地板）非游戏压榨；补护 `com.iflytek.inputmethod.assist` 及 `PMA110` 型号直匹配。
+
+## Fluorine_r7 (versionCode 1065) — `realme GT8 Pro (RMX5200 / RE6030L1)` 二轮深度复调 + 手机管家双 AI 子进程 152M 压榨 + `callservice`/`soter`/`account` 防误冻 + `zram_opt` 180 精准自愈 + `zero_elsa` 冲突识别（45 机型认证）
+- **【P0 安全护航】终结 `com.os.callservice` 误冻与 `com.oplus.account`/`soterserver` 冻醒风暴**：
+  - `realme GT8 Pro (RMX5200 / RE6030L1)`（ColorOS 17.0.2 · 骁龙 8 Elite Gen 5 16G · Linux `6.12.69` · 连续运行 41.7h 诊断报告）实机暴露：通话服务 `com.os.callservice` 出现在 `FROZEN_LIST`、账号服务 `com.oplus.account` 触发 `162` 次 LSPosed 冻醒（峰值解冻耗时 `3738ms`）、指纹支付守护 `com.tencent.soter.soterserver` 冻结 1 秒即被唤醒；
+  - 将 `com.os.callservice` 纳入 SSOT 全栈核心保护（`coloros.core_guard` + `default_wl` + `CORE_PROTECTED_PKGS`）及 `k_realtime_exempt_pkgs`；将 `com.tencent.soter.soterserver` 与 `com.oplus.account` 纳入免冻白名单（并保护 `soterserver` 于 LSPosed 核心表），完整保留其 `cage_64_bg` 软笼与 `is_safe_oem_cold_target()` 无损 `MADV_PAGEOUT`，零解冻风暴且不损运存收益。
+- **【P0 精准压榨】手机管家双 AI/广告识别子进程 (`152.3MB` 匿名页) 纳管**：
+  - 实机捕获 `com.coloros.phonemanager:adidentify`（`76.2MB` Anon / `3.3MB` Swap, `adj=915`）与 `com.coloros.phonemanager:ai_voice_detect`（`76.1MB` Anon / `3.3MB` Swap, `adj=915`）；同步纳入 `is_cached_oem_ui_cold_target()`，跨 K2 / v1 / 息屏 / 临时 Root 全通路执行 `adj>=700` 无损冷页 `MADV_PAGEOUT`。
+- **【P0 精修】Linux `6.12` `oplus_bsp_zram_opt` 原厂 `threshold1=100` 漂移自愈回 `180`**：
+  - 实机捕获 Linux `6.12.69` 默认 `vm_swappiness_threshold1=100` / `threshold2=120`；升级 `oplus_zram_opt_swappiness_drifted_core(cur_val, want_swap, kernel_capped_100)` 与 `src/ballast_sysfs.c` `s_zopt_capped_100` 实测位图——首次发现 `100 != 180` 主动自愈写回 `180`，仅在实测内核拒绝 `>100` 时才置位宽容 `100`，兼顾 Linux 6.12 满血自愈与旧内核零空转。
+- **【P1 冲突同步】`zero_elsa` 冲突模块全栈识别**：
+  - 在 `policy/packages.json` `conflict_shield_regex` 与 `ksu/{service,customize,start_temp_root}.sh` 回退正则中同步加入 `zero[_-]?elsa`。
+
+## Fluorine_r6 (versionCode 1064) — `一加 Ace 3 (PJE110 / OP5CF9L1)` ColorOS 17 满血深配 + `oplus_bsp_zram_opt` 动态阈值根修 + `cosa` 零冻醒风暴 + `v1` 400+ 大户标冷（45 机型认证）
+- **【P0 根修全系 ColorOS `oplus_bsp_zram_opt` 动态阈值锁死 `vm_swappiness=60` 与乒乓自愈】**：
+  - `一加 Ace 3 (PJE110 / OP5CF9L1)`（ColorOS 17.0.0 `Android 17` · 骁龙 8 Gen 2 12G · Linux `5.15.180` `v1 /dev/memcg + v2 freeze`）实机诊断暴露：此前仅写 `vm_swappiness` 与 `swappiness_threshold1/2_size=0` 而未同步 `vm_swappiness_threshold1/2`（保持 `60`），致使内核 `/proc/oplus_mem/dynamic_swappiness=60 0 60 0` 在任意 ZRAM 用量下反向将 `vm_swappiness` 与 `kswapd_swappiness` 压回 `60`，引发 `VM_REPAIRS=30` 乒乓自愈并拖慢 kswapd 匿名页回收；
+  - `ksu/common.sh`、`ksu/service.sh`、`ksu/customize.sh`、`ksu/start_temp_root.sh`、`ksu/check.sh` 与纯 C 守护 `src/ballast_core_logic.h` (`oplus_zram_opt_swappiness_drifted_core()`) + `src/ballast_sysfs.c` 全栈同步：在写入 `swappiness_para` 前先将 `vm_swappiness_threshold1/2`、`vm_swappiness`、`hybridswapd_swappiness` 与 `direct_vm_swappiness` 同步至有效水位（自动兼容内核 `>100` 钳位至 `100` 并带防自旋回读拒绝掩码，卸载 100% 还原原值）。
+- **【P0 终结 `com.oplus.cosa` 循环冻醒风暴（`LSP_THAW_WAKES=41`、`THAW_LAT_MAX_MS=10096ms`）】**：
+  - 将 `com.oplus.cosa` 纳入 SSOT 免冻白名单与 LSPosed `CORE_PROTECTED_PKGS`（完整保留 `cage_64_bg` 与 `is_cached_oem_ui_cold_target()` 在 `adj>=700` 下的无损冷页 `MADV_PAGEOUT`），彻底消除 10 秒解冻延迟毛刺且不损失一分内存压榨收益。
+- **【P1 `v1 /dev/memcg` 永久 Root 后台巨兽 (`adj=400..499` 且 `RssAnon>=80MB`) 温和标冷】**：
+  - `src/ballast_core_logic.h` (`RECLAIM_PASS_V1_DYNAMIC`)：针对 `v1 /dev/memcg` 内核上停留在 `adj=400..499`（非感知后台服务/近期应用带，如抖音 `435` 占 `371MB Anon`）的非核心非白名单大户（`>=80MB`），永久 Root 放行温和 `MADV_COLD` 标冷（临时 Root 严守 `adj>=500`、`<80MB` 与 `adj<=300` 绝不触碰）。
+- **【P1 45 机型完美适配认证 + 一加 Ace 3 生态护航】**：
+  - 正式认证 `一加 Ace 3 (PJE110 / OP5CF9L1)`（**45 机型认证**）；保护今日壁纸 (`btm.m.todaywallpaper`)、爱玩机工具箱 (`com.byyoung.setting`) 与《蜡笔小新：煤炭镇的小白》(`com.crunchyroll.gv.shinchanshiroandcoal.game`) 前台零抖护航。
+
+## Fluorine_r5 (versionCode 1063) — `一加 Ace 2 (PHK110 / OP5913L1)` ColorOS 15.0.2 满血深配 + `v1` 巨型缓存 2:1 无损压榨 + `qesdk` `uid1000` 瘦身（44 机型认证）
+- **【P0 根治 `v1 /dev/memcg` 巨型深度缓存大户 (`>=160M` Anon, `adj>=900`) `swap >= anon` 漏压】**（`src/ballast_core_logic.h`）：
+  - **实机抓现行**：一加 Ace 2（`PHK110` / `OP5913L1`，ColorOS 15.0.2 `Android 15` · 骁龙 8+ Gen 1 `SM8475` 16G · Linux `5.10.226` `v1 /dev/memcg + v2 freeze`）实测中，巨型深度缓存应用（如 `com.larus.nova` `adj=940`, **`211.4 MB` RssAnon / `217.7 MB` VmSwap**）在无 `memory.high` 软笼的 `v1` 内核上因 `swap_kb >= anon_kb` 触发 `RECLAIM_PASS_V1_DYNAMIC` 提前停压，导致 211 MB+ 闲置匿名页常驻物理内存；
+  - **零风险精修**：永久 Root 下仅针对 `adj >= 900` 且 `anon_kb >= 160 MB` 的巨型深度缓存大户，将 `v1` 停压阈值由 `1:1` 放宽至 `2:1`（`swap_kb >= anon_kb * 2`），单机可从 400MB+ 级后台大户额外释放 150–200 MB+ 物理运存；临时 Root 及中小进程仍严格维持 1:1 零抖动。
+- **【P0 高通 `vendor.qti.qesdk.sysservice` (`uid=1000`, `54.5M` Anon) 无损瘦身】**（`policy/packages.json` + `src/ballast_proc.c`）：
+  - 新增 `vendor.qti.qesdk.sysservice` 至 SSOT `uid1000_oem_64`（`U64`: `36 -> 37`）与 `is_safe_oem_cold_target()`，跨 `v1`/`v2` 高通设备无损压出冷匿名页。
+- **【P1 44 机型认证 + ColorOS GKD+ / 玩机生态 / ProShot 相机护航 + `sd8_universal_game` 共存】**（`policy/packages.json` + `src/ballast_main.c` + `BallastPolicy.java` + `ksu/service.sh` + `ksu/customize.sh` + `ksu/start_temp_root.sh`）：
+  - 正式收录第 44 款实机认证机型：**`一加 Ace 2 (PHK110 / OP5913L1)`**（按 `model=PHK110` 优先匹配，兼容 `device_faker` 机型代号伪装）；
+  - 全栈保护 `li.songe.gkd.plus`（补齐 ColorOS 保护 + `core_guard` + LSPosed `CORE_PROTECTED_PKGS`）、`cn.rkbkosp.oppopushguard`、`com.op.aod.enhance`、`io.github.dearendwang.watchhelper`、`top.mmjz.floatingclouds`（兼入 `transient_overlays`）及 `io.github.a422015028.screenshot`（兼入 `transient_overlays`）；
+  - 专业手动相机 `com.riseupgames.proshot2` 纳入前台零抖护航（`k_fg_guard_pkgs` + `k_realtime_exempt_pkgs` + `GAME_OR_CAMERA_TOKENS` `"proshot"`）；
+  - `coexist_perf_regex` 全量同步新增 `sd8_universal_game` 识别（透明标记 `(vm-locked)`）；
+  - 新增 `Fluorine_r5` 原生 C 自检（`--test-fluorine-r5`, `rc=1194`）、宿主 C 单元测试与离线 Shell 回归断言。
+
+## Fluorine_r4 (versionCode 1062) — `OPPO A6s (PLT120 / OP5E1EL1)` ColorOS 17 8G 满血深配 + `zstdn_o` 自动择优 + 双开 GMS 160M / 相册 130M 无损压榨（43 机型认证）
+- **【P0 ColorOS 17 `zstdn_o` 自动择优支持（8G 机立省 ~350–450 MB 物理内存）】**（`ksu/common.sh` + `ksu/service.sh`）：
+  - **实机抓现行**：OPPO A6s（`PLT120` / `OP5E1EL1`，天玑 6300 `MT6835` 2.4GHz · 8G RAM · ColorOS 17.0.0 · Linux `6.18.21`）内核 `comp_algorithm` 暴露 `lzo-rle lzo [lz4] zstd zstdn_o`（仅有 `zstdn_o`，无 `zstdn`），且主频 `2400000 kHz < 2600000 kHz`，导致旧版 `select_best_zram_alg()` 自动回退选 `lz4`（实测压缩比仅 **`2.36x`**，2.15 GB 原始换出吃掉 **`932 MB`** 物理内存）；
+  - **根修**：`select_best_zram_alg()` 在 `zstdn` 之后立即优先择优 ColorOS 17 NEON 硬件加速 **`zstdn_o`**（压缩比 ~4.0x），`select_best_recomp_alg()` 同步纳入 `zstdn_o` 识别，8G 机型可直接多腾出 **~400 MB** 真实可用物理内存。
+- **【P0 解锁主空间 SensorGuard 对双开 999 GMS (`160 MB`) 的连带阻塞】**（`src/ballast_core_logic.h` + `src/ballast_cage.c` + `src/ballast_proc.c`）：
+  - **实机抓现行**：主空间 GMS (`uid=10108`) 常驻被动定位/活动传感器进入 `active_guards` 后，因按包名匹配，导致 UID-only 软笼回退连带跳过双开 999 GMS（`uid=99910108`：`com.google.android.gms` **`102.7 MB`** + `com.google.android.gms.unstable` **`57.3 MB`**，`adj=250`，合计 **`160 MB` Anon**）；
+  - **零风险精修**：新增纯逻辑门控 `is_sensor_guarded_clone_or_gms_reclaim_ok_core()`——严守 `cgroup.freeze` 100% 禁冻与 UID `memory.high=max` 零阻塞，不碰 `adj<=200`、临时 Root 或录音/通话态，仅对永久 Root 下分身 UID (`>=100000`) 与 GMS 的 `adj>=250` 进程放行无损 `MADV_PAGEOUT`；同步将 `com.google.android.gms.unstable` 纳入 `is_cached_oem_ui_cold_target()`。
+- **【P0 ColorOS 17 相册 `adj=100` (130M) + 查找手机/闹钟无损瘦身】**（`src/ballast_reclaim.c` + `src/ballast_proc.c`）：
+  - `com.coloros.gallery3d` 后台常驻 `adj=100`（实测 **`130.2 MB` Anon**）新增离前台/非相机游戏期无损 `MADV_PAGEOUT`（触发 `>=80M`，保留 **`48 MB` 温热地板**，前台打开相册或拍照/游戏时 100% 跳过）；
+  - 新增 `com.coloros.findmyphone`（`adj=500`, `61.9M`）纳入 `is_safe_oem_cold_target()`（保持 100% 核心保护/免冻免杀）及 `com.coloros.alarmclock`（`adj=955`, `74.8M`）纳入 `is_cached_oem_ui_cold_target()`（严守 `adj>=700` 无损换出，绝不影响闹钟响铃）。
+- **【P1 43 机型认证 + 天玑 6300 / 云鸣潮 / Moonlight / 手柄映射护航】**（`policy/packages.json` + `src/ballast_main.c` + `BallastPolicy.java` + 测试套件）：
+  - 正式收录第 43 款实机认证机型：**`OPPO A6s (PLT120 / OP5E1EL1)`**（ColorOS 17 · 天玑 6300 8G · Linux `6.18.21`）；
+  - SSOT 新增护航 `com.mediatek.mt6835.gamedriver`、官方 Moonlight 串流 `com.limelight`（兼入 `k_fg_guard_pkgs` & `k_realtime_exempt_pkgs`）、手柄映射空间 `com.qx.gamepadspace`（兼入 `transient_overlays`）及鸣潮云游戏 `com.kuro.cloudgame`（兼入 `k_fg_guard_pkgs` + `GAME_OR_CAMERA_TOKENS`）；
+  - 新增 `Fluorine_r4` 原生 C 自检（`--test-fluorine-r4`, `rc=1193`）、宿主 C 断言与离线 `zstdn_o` 实时 BusyBox 回归测试。
+
+## Fluorine_r3 (versionCode 1061) — `一加 Ace 6 至尊版 (PMB110 / OP64D7L1)` ColorOS 17 满血深配 + 传感器护航 OEM 闲置无损压榨解锁 + `Aurora_clear` 墓碑冲突识别（42 机型认证）
+- **【P0 根治 `SensorGuard` 误挡厂商闲置框架无损冷页换出（解锁 `pantanal:analyzer` 90.7M + `sceneservice` 79.8M + `deepthinker`）】**（`src/ballast_core_logic.h` + `src/ballast_cage.c` + `src/ballast_proc.c` + `src/ballast_antibloat.c`）：
+  - **实机抓现行**：一加 Ace 6 至尊版（`PMB110` / `OP64D7L1`，ColorOS 17.0.2 `Android 17`，天玑 9500 `MT6993`，16G RAM，Linux `6.12.69` `uid-mem+pid-freeze`）诊断报告显示，ColorOS 厂商后台框架（`com.oplus.pantanal.ums`、`com.coloros.sceneservice`、`com.oplus.deepthinker`、`com.coloros.weather.service`）因常驻计步/地理围栏被动传感器长期位于 `active_guards`，导致旧版在 UID-only 软笼回退与 K2 冷热页分级中**连带跳过无损 `MADV_PAGEOUT`**——致使 `com.oplus.pantanal.ums:analyzer`（`adj=999`, **`90.7 MB`** Anon / 0 Swap）与 `com.coloros.sceneservice`（`adj=800`, **`79.8 MB`** Anon / 0 Swap）等 ~247 MB 闲置匿名页常驻物理内存不换出；
+  - **零风险精修**：新增纯逻辑门控 `is_sensor_guarded_oem_reclaim_ok_core(is_oem_cold, adj, audio_capture, temp_root)`——严格维持 `cgroup.freeze` 100% 禁冻与 UID `memory.high=max` 零节流，也不触碰 `adj<=499` 活跃会话或录音/通话期间；仅对永久 Root 下的已纳管 OEM 闲置进程（`adj>=500`）放行无损 `MADV_PAGEOUT`（K2 + `update_uid_cage_smart_direct` 混合回退双轨同步生效），并将 `com.oplus.pantanal.ums:analyzer` 与 `com.coloros.sceneservice` 同步纳入 `is_cached_oem_ui_cold_target()`（兼顾临时 Root `adj>=700` 无损瘦身）及息屏 OEM 换出清单。
+- **【P0 第三方墓碑 `Aurora_clear` / `/sys/fs/cgroup/aurora_frozen` 冲突检测全栈闭环】**（`policy/packages.json` + `ksu/service.sh` + `ksu/customize.sh` + `ksu/start_temp_root.sh`）：
+  - `PMB110` 实测检测到 `Aurora_clear` 模块在 `/sys/fs/cgroup/aurora_frozen/` 下独立抢占 cgroup 冻结，却未被旧版 `conflict_shield_regex` 捕获；
+  - 在 SSOT `conflict_shield_regex` 与三处 Shell 回退正则中同步补入 `aurora[_-]?clear|aurora[_-]?frozen`（并补齐 `service.sh`/`start_temp_root.sh` 的 `zram_tuner` 同步），同时在开机自启、热更新与临时 Root 模式均增加运行态 `/sys/fs/cgroup/aurora_frozen` 目录探测告警，确保状态面板与 WebUI 透明呈现双墓碑冲突。
+- **【P1 42 机型认证 + 无名调音 DSP 护航 + 回归验证】**（`BallastPolicy.java` + `policy/packages.json` + `src/ballast_selftest.c` + `tools/test_host_c_logic.py` + `tools/test_shell_offline.py`）：
+  - 正式收录第 42 款实机认证机型：**`一加 Ace 6 至尊版 (PMB110 / OP64D7L1)`**（ColorOS 17 · 天玑 9500 16G）；
+  - SSOT 全量护航音频调校组件 `com.wuming.soundtune`（配合既有 `com.cyletix.cyime` 仓输入法、`com.sukisu.nova`、`com.mediatek.mt6993.gamedriver` 与 `bin.mt.plus.canary` 保护）；
+  - 新增 `Fluorine_r3` 原生 C 自检（`--test-fluorine-r3`, `rc=1192`）、宿主 C 单元测试与离线 Shell 回归断言。
+
+## Fluorine_r2 (versionCode 1060) — `Xiaomi 15 (24129PN74C / dada)` HyperOS 4.0 满血深配 + `v1` 软笼 `adj>=250` 解锁双开 GMS 218M + `aiservice`/`miwallpaper`/`uid1000` 500M+ 压榨（41 机型认证）
+- **【P0 根治 `memcg-v1-soft` 软笼 `adj=250..499` 漏压（解锁双开 GMS 218 MB 与全系 v1 软笼）】**（`src/ballast_core_logic.h` + `src/ballast_cage.c`）：
+  - **实机抓现行**：Xiaomi 15 (`dada`, HyperOS 4.0 `Android 17`, Linux `6.6.118`, `v1 /dev/memcg + v2 freeze` 无 `/proc/<pid>/reclaim`) 实测发现，`apply_v1_soft_cage_for_pkg()` 在无 `/proc/<pid>/reclaim` 时对 `process_madvise` 回退硬编码了 `adj >= 500`，导致落在 `adj=250..499` 的已纳管软笼大户——例如双开 999 GMS（`uid=99910131`, `adj=250`, `com.google.android.gms` `113.8 MB` + `.persistent` `104.5 MB` = **`218.3 MB` Anon / 仅 `5.9 MB` Swap**）——全部跳过；
+  - **核心修复**：新增无依赖门控 `is_v1_soft_cage_madvise_adj_ok_core(adj, is_frozen, temp_root)`：永久 Root 放行已纳管 `k_cage_*` 目标至 `adj >= 250`（无损 `MADV_COLD`/`MADV_PAGEOUT`，零冻结零杀进程），临时 Root 仍严守 `adj >= 500` 安全底线。
+- **【P0 HyperOS 4.0 `com.xiaomi.aiservice` (`:bert` 115M+158M DMABUF / `:ocr` 110.3M+93M DMABUF) 补齐压榨】**（`src/ballast_proc.c` + `src/ballast_antibloat.c`）：
+  - 此前 `is_safe_oem_cold_target()` 仅收编 `com.xiaomi.aicr` / `com.xiaomi.aiasst.service` 而遗漏 `com.xiaomi.aiservice`，导致 `:ocr`（`adj=200`, `110.3 MB` Anon / `1.4 MB` Swap）与 `:bert`（`adj=730`, `114.9 MB` PSS）长期免于无损压榨；现补齐入 `is_safe_oem_cold_target()`、`is_cached_oem_ui_cold_target()`（`:bert`/`:ocr`）及息屏无损换出表，单模块额外压出 ~180 MB。
+- **【P0 HyperOS 4.0 `uid=1000` Top-10 三巨头无损瘦身（`251.4 MB` Anon / 仅 `4.7 MB` Swap）】**（`policy/packages.json` + `src/ballast_proc.c` + `src/ballast_antibloat.c`）：
+  - 实机 `uid=1000` 共 107 进程合计 `2,405 MB` Anon，新增 **`com.miui.notification`**（`adj=743`, `95.8 MB` Anon，标记 `is_ui_capable_uid1000_pkg` 严避 `adj==0` 通知设置前台）、**`com.xiaomi.trustservice`**（`adj=743`, `81.7 MB` Anon，同步入白名单/护航永不禁用冻结）与 **`com.miui.securitycore`** 主进程（`adj=743`, `73.9 MB` Anon，补全此前仅有 `.remote` 的缺口）进入 `uid1000_oem_64` 与无损冷页瘦身。
+- **【P0 HyperOS 4.0 `com.miui.miwallpaper`（`adj=100`, `118.1 MB` Anon）离桌面无损压榨】**（`src/ballast_reclaim.c`）：
+  - 对标 ColorOS `com.heytap.colorfulengine`，在息屏或离开桌面且非游戏/相机期执行 `MADV_PAGEOUT`（`80 MB` 触发，保留 `48 MB` 温热地板，回桌面零卡顿，额外释出 ~70 MB）。
+- **【P1 `Xiaomi 15 (24129PN74C / dada)` 41 机型认证 + 讯飞/小米安全输入法硬红线补齐 + `zram_tuner` 冲突识别】**：
+  - 将 `com.iflytek.inputmethod.miui`（讯飞小米定制版）与 `com.miui.securityinputmethod`（小米安全键盘）全栈补齐至 `is_known_ime_pkg()`、SSOT 保护及 App/WebUI 防变砖红线 `HARD_UNDISABLEABLE`（90 项 100% 对齐）；
+  - 全栈护航 `com.xiaomi.hm.health`（Zepp Life 穿戴）与 `li.songe.gkd`（同步写入 `lsp.core_protected` 防 Athena/PEM 误杀）；前台游戏护航新增 `com.rockstargames.gtasa.de`（`rockstargames`）；`conflict_shield_regex` 扩容识别 `zram_tuner`；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **41 款 Xiaomi 15（`24129PN74C` / `dada`，骁龙 8 至尊版 16G · HyperOS 4.0 · Linux `6.6.118` · `v1 /dev/memcg + v2 freeze`）**。
+
+## Fluorine_r1 (versionCode 1059) — 元素 9（氟）大版本里程碑 · 全栈深度自检清零与 3 项边界加固（40 机型认证）
+- **【全栈深度自检通过（0 红线违规 · 0 编译器扩展告警 · 100% SSOT/WebUI 一致性）】**：
+  - 全仓 11 个 C 翻译单元通过 `-Wall -Wextra -Wshadow -Wundef -Wformat=2` 零告警校验；唯一 `opendir("/proc")`（`src/ballast_proc.c`）、全部 `opendir`/`closedir` 严格配对、全仓 0 CRLF、`ballast_selftest.c` 0 处 `N % 256 == 0` 退码隐患；
+  - SSOT 跨集合零禁用冲突（`core_guard`/`default_wl`/`lsp.core_protected` 与 `disable` 交集全空），Java 与 WebUI `HARD_UNDISABLEABLE` 88 项红线 100% 对齐，40 款认证机型零重复型号/代号，DEX 零禁用 Hook（`PowerGroup`/`mPidsSelfLocked`/`AlertDialog`），QQ 群号严格仅存于内部跳转 URI。
+- **【P1 修复空闲深缓存巡检（`sweep_idle_cached_user_apps_for_freeze`）Top-4 占槽饿死与日志刷屏】**（`src/ballast_core_logic.h` + `src/ballast_freeze.c`）：
+  - 新增无依赖辅助 `is_uid_in_blocked_set_core()` 并在已有进程快照内零额外 syscall 预扫不可冻 UID（任意非 `:push` 进程满足 `!is_adj_safe_to_freeze(adj)`，如主进程在 `adj=800`/`500` 而子 WebView 处于 `adj=940`），同时前置过滤 `is_known_ime_pkg` / `is_dynamic_a11y_or_vpn_pkg` / `swb_freeze_cooldown_active` / `is_uid_net_active_fast`；
+  - 彻底杜绝不可冻多进程应用长期霸占每轮 4 席冻结名额并反复刷出 `【活跃服务保护】` 日志，确保 4 席全部精准留给真正可冻的 `adj>=900` 后台大户。
+- **【P2 修复 K2 Top-24 `USAGE_GENTLE` / `USAGE_DEEP` 遥测计数虚高】**（`src/ballast_reclaim.c`）：
+  - 引入槽位标签 `item_usage_tag[WORKER_MAX_ITEMS]`，待整轮快照扫描完成、Top-24 最终胜出名单确定后再统一累加 `g_rt.usage_gentle` / `g_rt.usage_deep`，消除被 `slot < 0` 拒收或被更大内存进程挤出队列后的重复虚计。
+- **【P2 热更新 `dirty_ratio` 原子四节点备份加固】**（`ksu/common.sh`）：
+  - `ballast_prepare_daemon_vm()` 改为优先调用 `ballast_save_dirty_vm` 原子备份 `dirty_bytes` / `dirty_ratio` / `dirty_background_bytes` / `dirty_background_ratio` 四兄弟节点（精简内核缺失兄弟节点时安全回退单节点），与 `service.sh` 及 `uninstall.sh` 恢复逻辑 100% 一致。
+- **【元素 9 里程碑升级引导】**：版本代号由 `Oxygen` 晋升至 **`Fluorine_r1`（`versionCode=1059`）**，首次打开自动完整过一遍三段式 OOBE 启动动画与 40 机型认证检查。
+
+## Oxygen_r9 (versionCode 1058) — `realme GT8 Pro (RMX5200 / RE6030L1)` 实机满血深配 + K2 Top-24 防高 PID 饿死 + 空闲缓存巡检防 482% CPU 自旋（40 机型认证）
+- **【P0 根治 K2 冷热页分级高 PID 饿死（全机型额外回笼 500–800 MB 物理内存）】**（`src/ballast_core_logic.h` + `src/ballast_reclaim.c`）：
+  - **实机抓现行**：`realme GT8 Pro (RMX5200)` 运行 `Oxygen_r8` 实测发现，`run_smart_cold_page_pass()` 原按 `/proc` 升序遍历并在 `job.item_cnt < 16` 时提前截断，导致前 16 个低 PID 40–60 MB 小进程占满配额，彻底饿死 PID > 20,000 的 200+ MB 内存大户（如 `quicksearchbox` 224.4M、`mms_service` 185.8M、`mms` 159.4M、`metis` 142.2M、`smartsidebar:ui` 116.1M、`assistantscreen` 115.0M、`leisu.sports` 635.9M）；
+  - **核心修复**：将 `WORKER_MAX_ITEMS` 由 `16` 扩容至 **`24`**，并新增无依赖优先槽选择器 `select_k2_top_anon_slot_core()` 扫描全量快照始终保留 **RssAnon 最大的 Top-24 目标**（零额外 syscall，彻底消除高 PID 饿死）。
+- **【P0 新增空闲深缓存（`adj>=900`）定期冻结巡检，拦截热更新/静默自启后台 CPU 自旋大户】**（`src/ballast_core_logic.h` + `src/ballast_freeze.c` + `src/ballast_main.c`）：
+  - 实机捕获某后台应用 `com.qaxsoddv.oxeyp` 在 `adj=940` 下疯狂占用 **482% CPU（累计 31 分钟）**，因热更新重启守护后未再次切过前台而漏出 `pending_q` 冻结队列；
+  - 新增 `is_cached_sweep_freeze_candidate_core()` 与 `sweep_idle_cached_user_apps_for_freeze()`（常驻 Root 专属、非游戏前台、每次最多 4 包、严格要求 `is_user_app_uid` + `adj>=900` + `RssAnon>=40MB` + 存活 `>=60s`，复用完整 `freeze_pkg_procs()` 的 Binder/eBPF 防断流/传感器/`MAX_FROZEN`/白名单/60s 宽限护栏），在 300s 周期巡检与息屏时自动收编预存后台自旋与滞留缓存大户。
+- **【P0 ColorOS 17 `com.android.mms:mms_service`（`adj=100`, `185.8 MB` Anon）无损压榨】**（`src/ballast_reclaim.c`）：
+  - `run_smart_cold_page_pass()` 新增 `com.android.mms:mms_service` 非游戏/非短信前台无损 `MADV_PAGEOUT`（`64 MB` 触发，保留 `32 MB` 温热地板，零冻结不断短信，单进程压出 ~150 MB）。
+- **【P1 修复热更新保留旧配置 2 项真实缺陷（实机捕获）】**（`ksu/customize.sh` + `ksu/common.sh`）：
+  - 热更新选择「保留旧配置」时自动回写 `_OLD_ROM_LOCKED` 至 `ksu_mem_opt.rom_locked_pkgs`，彻底修复热更新后 `check.sh` 误报 `[FAIL] com.oppo.ctautoregist 未禁用`；
+  - 热更新重启守护前自动只读重扫 `/data/adb/modules/*` 刷新 `ballast_conflict_mods`，使共存调度模块（如 `extreme_gt` / `fgetpriority` / `scene_systemless`）免重启即刻显示在状态面板；
+  - `common.sh` `ballast_prepare_daemon_vm()` 补齐 `/proc/sys/vm/vfs_cache_pressure` 与 `/proc/sys/vm/dirty_ratio` 备份，确保免重启热更新即可立即激活漂移自愈。
+- **【P0 `realme GT8 Pro (RMX5200 / RE6030L1)` 认证与小布输入法/穿戴桥全栈护航（40 机型认证）】**：
+  - 全栈高危补护 ColorOS 17 官方小布输入法 **`com.xiaobu.input`** 进入 SSOT、`is_known_ime_pkg()` 及 App/WebUI 防变砖红线 `HARD_UNDISABLEABLE`；
+  - 全栈保护华为/小米穿戴流体云桥接与 ColorOS 扩展：`io.github.maimaiguanfan.watchlink`（WatchLink）、`io.github.miam1ku.mibandoplusbridge`（Miband-OPlusBridge）、`dev.englishchargingisland`、`com.zuyqa.launchermodule`、`io.github.colorprivacyguard`（消除反复冻醒循环）、`io.github.muort521.screenshot`；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **40 款 realme GT8 Pro (`RMX5200` / `RE6030L1`，骁龙 8 Elite Gen 5 16G · ColorOS 17 · Linux 6.12.69 · `zstdn`)**。
+
 ## Oxygen_r8 (versionCode 1057) — 根治“压不住/可用物理内存下降”双轨解耦 + 5 份实机报告深度压榨适配（39 机型认证）
 - **【P0 根治可用物理内存下降：冻结安全与 UID 软笼/回收安全彻底解耦】**（`src/ballast_core_logic.h` + `src/ballast_proc.c` + `src/ballast_cage.c` + `src/ballast_reclaim.c` + `src/ballast_zram.c`）：
   - **根因定位**：自 `Nitrogen_r6` 起 `uid_inspect_safety()` 将所有 UID 校验统一收紧为 `is_adj_safe_to_freeze(adj)`（仅放行 `700..799` / `>=900`），导致带有常规后台服务的国产应用（`adj=400..699` / `800..899`，如实机捕获的抖音 `430`、网易邮箱 `500`、AI 服务 `500`/`800`）全部跳过 UID 软笼、动态兜底软笼、Tier 2 `memory.reclaim` 与 ColorOS/HyperOS `memory.force_swapout_percent=85` + `force_shrink_file=80`；
