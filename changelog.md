@@ -1,5 +1,52 @@
 # Ballast (压舱石) Changelog
 
+## Neon_r10 (versionCode 1086) — 根修「取消禁用不生效 / 重启就恢复」全链路缺陷（双向放行账本 + `DISABLE_PKGS` 原地同步 + `--user 0`/`default-state` 兜底 + LSPosed Bridge 失败自动 `su` 补救 · 基于 `pat1` 单轨 · 59 机型认证）
+- **【P0 根治取消禁用后重启回弹为禁用】**：
+  - `apk/src/com/ballast/lsp/{BallastHookEntry,SettingsBridgeServer,BridgeClient}.java` & `ksu/{common,service,customize,uninstall}.sh` & `ksu/webroot/app.js`：
+    - 新增与 `user_disabled*` 对称互斥的放行账本 `/data/system/ballast/user_enabled`（LSPosed Bridge 同步写入）与 `/data/adb/ballast/user_enabled_pkgs`（Root/WebUI 写入）；禁用与取消禁用双向清理对方账本并原地保 inode 覆写 `/data/system/ballast/` 文件；
+    - Root `su` 通道与 KSU WebUI 取消禁用成功后，同步原子剔除 `/data/adb/ballast/ksu_mem_opt.conf` 中 `DISABLE_PKGS` 的对应精确包名，并清理可能残留的 `ksu_mem_opt.rom_locked_pkgs` 与后台 AppOps 限制；
+    - `ksu/service.sh` `disable_apps()` 开机同步双向修剪过期账本（严格门控在 `_BALLAST_DIS_CACHE_OK=1` 避免早启误判），对命中 `ballast_is_user_enabled()` 的包跳过重禁并原地移出 `DISABLE_PKGS`；同时对曾在 `ballast_disabled_by_me` 记录但已被用户在系统设置 / ADB / 第三方工具手动恢复启用的包（经 `pm list packages -e --user 0` 正向实证）自动尊重用户选择不再重禁；
+    - `ksu/customize.sh` 覆盖升级与热同步统一过滤 `_USER_ENABLED_ALL`，确保升级永不复活用户已取消禁用的应用；`ksu/uninstall.sh` 同步清理新增账本。
+- **【P0 修复多用户分身环境 `pm enable` 静默失效与假阳性】**：
+  - `BridgeClient.java`、`ksu/webroot/app.js`、`ksu/common.sh`：取消禁用统一改用 `pm enable --user 0 "$p"`（失败回退 `pm enable`；若 User 0 仍禁用则自动补执行 `pm default-state --user 0` + 二次 `enable`），并以 `pm list packages -e --user 0` 正向校验（或退出码 0 的 `-d --user 0` 缺席校验），杜绝应用分身（User 999）/ 工作资料环境失败或 `pm` 报错时的假阳性“取消成功”；WebUI 禁用列表同步按 `--user 0` 拉取。
+- **【P0 打通 LSPosed Bridge 失败项的 Root `su` 自动补救】**：
+  - `SettingsBridgeServer.java`、`BallastPolicy.java`、`BridgeClient.java`：`SettingsBridgeServer` 取消禁用新增 `COMPONENT_ENABLED_STATE_DEFAULT` 二次兜底，并精确回传 `dis_failed_pkgs` / `en_failed_pkgs`；当 `failCnt > 0` 且允许 Root 兜底时，`BridgeClient` 不再吞掉错误，自动仅对失败子集走 `su` 补执行并合并计数（兼容未重启前旧版常驻 `system_server` Bridge）。
+- **【全栈回归测试与在线更新】**：新增 `BallastPolicyTest` 失败子集重试断言、`tools/test_shell_offline.py` 双向账本与 `service.sh` 4 场景真机 BusyBox 模拟回归、`build_all_neon_r10.py` `customize.sh` `uen` 升级过滤 Case D 与 `--test-neon-r10` 校验；同步更新 `update.json` (`1086`) 与 `changelog.md`。
+
+## Neon_r9_pat1 / Neon_r9_pat2 (versionCode 1085) — 回归高可用内存激进压榨双分支（AMS 10/14/18 + LSP 封顶 12/18/24 + `perf` 冻结加速 20/12/8s + 冷门均衡 `<50%` 显存释放；`pat2` 额外收紧辅助子进程 `adj >= 450` · 59 机型认证）
+- **双版本定位说明（基于 `Neon_r8` 全部稳定性与 59 机型适配底盘，精准找回 `Beryllium_r11` 级高可用内存激进度）**：
+  - **`Neon_r9_pat1`（推荐激进版 · 1+2 · `update.json` 默认在线更新版本）**：
+    - **【P0 AMS 后台缓存进程收紧】**：`ksu/service.sh` `perf` 档收紧 `max_cached_processes` 至 **`10 / 14 / 18`**（`lowpower` 档保持 `12 / 18 / 24`）；`BallastPolicy.java` 同步将 `targetMaxCachedProcesses` 调整为 **`10 / 14 / 18`**、LSPosed 封顶区间收紧至 **`[10..12] / [14..18] / [18..24]`**（`RUNAWAY_MAX_CACHED_CEILING=24`，彻底消除 16G 原厂 36 进程空耗，立省 250–500 MB 不可换出显存/页表/Slab）；
+    - **【P0 `perf` 档冻结提速 + 冷门应用均衡档显存释放】**：`compute_effective_freeze_delay()` 将 `perf` 档自适应冻结延迟由 `45s / 20s / 10s` 缩短为 **`20s / 12s / 8s`**（`lowpower` 仍保持 `60s / 30s`，且仍严格晚于 LSPosed 6s 冻结前 GPU Trim 零竞态）；`should_send_complete_trim_core()` 允许冷门应用（`USAGE_COLD`）在**均衡档（`avail < 50%`）**即于冻结前发送 `TRIM_MEMORY_COMPLETE` 释放 GPU/HWUI 上下文（宽松档仍豁免）。
+  - **`Neon_r9_pat2`（极致压榨版 · 1+2+3）**：
+    - 包含 `pat1` 全部优化，并将 `eval_subproc_trim_action()` 非小程序冗余辅助子进程（`:tools`/`:peak`/`:TMAssistantDownloadSDKService`/`:sandboxed_process`/`:messagesdk` 等）的清理门槛由 `adj >= 600` 进一步收紧至 **`adj >= 450`**（小程序 `:appbrand`/`:miniapp` 仍严格坚守 `>= 900`，临时 Root 仍严守纯无损 `MADV_PAGEOUT` 不杀进程）。
+- **【全栈回归测试与在线更新】**：两版各自独立通过 6/6 跨端审计、Host C (`352/352`)、JVM `BallastPolicyTest`、Offline Shell (`204/204`) 与 Clang `-Werror` 零告警校验；`update.json` (`1085`) 默认指向 **`Neon_r9_pat1`**。
+
+## Neon_r8 (versionCode 1084) — 一加 Ace 5 (`PKG110 / OP5D2BL1`) ColorOS 17 临时 Root 深度适配 + 120s 逐包换出防刷屏 + `com.heytap.health:once`(77M) 无损冷页压榨 + `zramtool`/`nep.timeline.cirno` 冲突识别（59 机型认证）
+- **【P0 临时 Root 逐包换出 120s 防刷屏/防抖动闭环】**：
+  - `src/ballast_core_logic.h` & `src/ballast_freeze.c`：实机日志捕获临时 Root 下 `com.oplus.aiunit` 每 `19–24s` 重复触发 `【临时Root无损换出】` 造成无效 `memory.reclaim` 抖动与日志刷屏（因临时 Root 不进 `frozen[]` 而底层 UID 冷却仅 10s）。新增 `is_temp_root_reclaim_cd_active_core()` 与 16 槽逐包 **`120s`** 冷却环覆盖临时 Root 自动换出与不可冻后台服务路径（手动 CLI 仍立即生效）。
+- **【P0 `zramtool` & `nep.timeline.cirno` 冲突全链路识别 + `CPU-auto`/`coretune`/`touchlat` 共存】**：
+  - `policy/packages.json`、`src/ballast_proc.c`、`ksu/{service.sh,customize.sh,start_temp_root.sh}`：`conflict_shield_regex` 扩展支持 `zramtool`（避免本机 ZRAM 被竞品锁在 `lz4k 2.38x / 502MB huge_pages` 无告警）；`is_conflict_tombstone_app_pkg()` 与 `service.sh`/`start_temp_root.sh` 同步补齐琪露诺墓碑官方包名 **`nep.timeline.cirno`** 及 `com.aistra.hail`（零 Binder 纯文件探测）；`coexist_perf_regex` 新增 `cpu[_-]?auto`、`coretune`、`touchlat` 共存识别。
+- **【P0 `com.heytap.health:once` (`adj=935`, `77.3 MB RssAnon`) 无损冷页压榨】**：
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增 `com.heytap.health:once`，永久 Root 与临时 Root 均在 `adj >= 700` 深度缓存态直接无损 `MADV_PAGEOUT`（严禁触碰手表蓝牙守护 `:transport` / `:SportDaemonService`）。
+- **【P1 临时 Root 提权工具 + 手表/穿戴生态护航 + `start_temp_root.sh` `extra_free_kbytes` 对齐】**：
+  - `policy/packages.json` & `BallastPolicy.java`：新增 `com.tencent.timeroot`、`com.timer.cve98260` 临时 Root 工具及 `com.bandbbs.mobileapp`、`com.flyfishstudio.wearosbox`、`com.lab.healthtweak`、`com.oppohealth.tool` 手表穿戴工具免冻保护（SSOT `core_guard=472`, `default_wl=571`）；更新一加 Ace 5 (`PKG110 / OP5D2BL1`) 认证记录为永久/临时 Root 双验证；
+  - `ksu/start_temp_root.sh`：同步对齐 `vm.extra_free_kbytes > 32768 KB` 原值备份与封顶（`stop` 时自动无痕还原）。
+- **【全栈回归测试与在线更新】**：新增 `Neon_r8` 原生 C 自检（`--test-neon-r8`, `rc=1214`）、宿主 C 120s 冷却断言、JVM `BallastPolicyTest` 与离线 Shell 全链路校验；同步更新 `update.json` (`1084`) 与 `changelog.md`。
+
+## Neon_r7 (versionCode 1083) — `smaps` 常规文件 `rw-p` 私有 COW 脏页压缩 + 熄屏低压缩比 5min 重压加速 + 深冻 32KB/巨型 384M + `kgsl >= 192M` 均衡档瘦身 + `extra_free_kbytes` 虚高封顶（59 机型认证）
+- **【P0 `smaps` 常规文件 `rw-p` 私有 COW 脏页压榨】**：
+  - `src/ballast_core_logic.h` & `src/ballast_reclaim.c`：新增 `is_smaps_file_cow_rw_path_core()` 严格白名单（仅放行 `.so`/`.art`/`.odex`/`.vdex`/`.oat`/`.apk`/`.jar` 的 `rw-p` 段，且严禁 `/dev/`、`/memfd:`、`ashmem`、`binder`、`kgsl`/`dmabuf` 及数据库/IPC 文件），在 `/proc/<pid>/smaps` 经 `Anonymous: >= min_vma_kb` 实证后，将巨型原生库（`libmonochrome.so`/`libflutter.so`）与 ART 重定位产生的私有写时复制（COW）匿名脏页压入 ZRAM，绝不误逐只读代码页。
+- **【P0 熄屏低压缩比 5 分钟重压缩加速（零闪存损耗）】**：
+  - `src/ballast_core_logic.h` & `src/ballast_sysfs.c`：新增 `compute_screenoff_recomp_wait_sec_core()`，当 ZRAM 已换出 `>= 256 MB` 且实时压缩比 `< 2.8x`（如 `lz4`/`lzo-rle` 主算法）时，熄屏二级重压缩等待窗口由 `15 min` 缩短至 **`5 min`**（闪存回写 `writeback` 仍严格坚守 `15 min` 与日配额），短熄屏放兜里即可把压缩池二次压实至 `3.0x+`。
+- **【P1 深冻 32KB Scudo 小段扫除 + `>400MB` 巨型冻结进程 384MB 提速】**：
+  - `src/ballast_reclaim.c`：长冻结（`rounds >= 2`）或熄屏深压轮次允许将 `min_vma_kb` 下探至 **`32 KB`**（常规/亮屏路径保持 `64 KB`），并使 `>= 400 MB` 巨型冻结进程从第 1 轮起单轮上限即达 **`384 MB`**，保持 `16 MB` 暖底线不伤切回手感。
+- **【P1 高通重度显存大户双档门控 + `extra_free_kbytes` 虚高封顶 + 孤儿僵尸子进程扩充】**：
+  - `src/ballast_core_logic.h` & `src/ballast_freeze.c`：高通零开销 2-read `kgsl` 冻结前 `TRIM_MEMORY_COMPLETE` 扩展为双档（紧绷 `< 25%` 命中 `>= 128 MB`；均衡 `< 40%` 命中 **`>= 192 MB`** 超肥非热/非游戏/非 IM 显存大户，保持 30 分钟长冷却）；
+  - `ksu/service.sh` & `src/ballast_sysfs.c`：仅当 OEM 虚高拉升 `vm.extra_free_kbytes > 32768 KB`（如 MIUI 14 `diting` 256MB / ColorOS 15 `peridot` 80MB）时备份原值并封顶至 `32768 KB`，1:1 归还物理 `MemAvailable`（卸载 100% 可逆）；
+  - `src/ballast_antibloat.c`：`is_reapable_zombie_subproc()`（严格 `adj >= 900` / `>= 2h` 熄屏 / 非浏览器非保护）补齐 `:gpu_process`、`:web`/`:web0..9`、`:downloader`（精确排除 `:webcam` 等误匹配）。
+- **【全栈回归测试与在线更新】**：新增 `Neon_r7` 原生 C 自检（`--test-neon-r7`, `rc=1213`）、宿主 C 单元测试（`351/351`）与离线 Shell 校验；同步更新 `update.json` (`1083`) 与 `changelog.md`。
+
 ## Neon_r6 (versionCode 1082) — `advise_pid_anon_vmas_ex()` 全覆盖扫描（解除 65,536 行 & 512 VMA 硬截断）+ `process_madvise` 部分失败续传根修 + LSPosed 冻结前 6s GPU 显存 Trim 时序修复（59 机型认证）
 - **【P0 `advise_pid_anon_vmas_ex()` 三处覆盖率与部分失败 Bug 根修】**：
   - `src/ballast_core_logic.h` & `src/ballast_reclaim.c`：
