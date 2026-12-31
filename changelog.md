@@ -1,5 +1,81 @@
 # Ballast (压舱石) Changelog
 
+## Neon_r6 (versionCode 1082) — `advise_pid_anon_vmas_ex()` 全覆盖扫描（解除 65,536 行 & 512 VMA 硬截断）+ `process_madvise` 部分失败续传根修 + LSPosed 冻结前 6s GPU 显存 Trim 时序修复（59 机型认证）
+- **【P0 `advise_pid_anon_vmas_ex()` 三处覆盖率与部分失败 Bug 根修】**：
+  - `src/ballast_core_logic.h` & `src/ballast_reclaim.c`：
+    - **解除 65,536 行硬截断**：Android `/proc/<pid>/smaps` 单 VMA 约 24–26 行，旧上限仅扫 ~2,600 个 VMA，导致微信/QQ/SystemUI/浏览器（4,000–12,000 VMA）高地址端的 Scudo/ART/V8 大堆被截断漏扫。现提升至 `524,288` 行（覆盖 ~20,000 VMA）；
+    - **解除 512 VMA 批次截断**：旧 `batches < 16`（512 段）在 Scudo 小块匿名段场景经常仅压出 ~64MB 即提前停摆。现放宽至 `batches < 256`（8,192 段）并按**真实成功字节数**严格扣减 `max_bytes` 预算；
+    - **根修 `process_madvise` 部分失败丢弃整批剩余段**：新增 `madvise_advance_iov_after_partial_core()` 与 `flush_madvise_batch()`，遇到单条锁定/并发 `munmap` 拒绝的 VMA 时仅跳过该条并续传剩余 `iovs`，且对 `ESRCH/EBADF/ENOSYS/EPERM` 立即中止零空转。
+- **【P0 LSPosed 冻后 45s 空发 `TRIM_MEMORY_BACKGROUND` 时序错配根修】**：
+  - `apk/src/com/ballast/lsp/BallastPolicy.java` & `SettingsBridgeServer.java` & `BallastHookEntry.java`：旧 `AUTO_TRIM_DELAY_MS = 45s` 晚于 C 守护 `FREEZE_DELAY`（10–20s），导致 `TRIM_MEMORY_BACKGROUND (40)` 长期在应用冻结后才发出无法释放 GPU 显存。现前移至 **`6s`**（`AUTO_TRIM_PRE_FREEZE_DELAY_MS`），抢在冻结前由 AOSP HWUI `CacheManager::trimMemory(40)` 真实释放图形纹理缓存；同时新增热度与游戏门控（跳过 `HOT >= 3.0` 热应用、游戏/相机及保护/白名单应用），兼顾显存释放与高频切换零掉帧。
+- **【全栈回归测试与在线更新】**：新增 `Neon_r6` 原生 C 自检（`--test-neon-r6`, `rc=1212`）、宿主 C `madvise_advance_iov_after_partial_core` 6 项断言与 `BallastPolicyTest` 6s 冻结前 Trim 热度/游戏门控测试；同步更新 `update.json` (`1082`) 与 `changelog.md`。
+
+## Neon_r5 (versionCode 1081) — `realme GT7 Pro (RMX5010 / RE6018L1)` ColorOS 17.0.2 SM8750 16G 深度适配 + `page-cluster`/`compact_unevictable_allowed` 漂移自愈 + `externalstorage`(171M)/`documentsui`(93M) 无损压榨 + 小鹏蓝牙车钥匙/Panes/天气插件零冻醒护航（59 机型认证）
+- **【P0 `page-cluster` & `compact_unevictable_allowed` 运行态漂移自愈闭环】**（`realme GT7 Pro RMX5010` 实机 `check.sh` 捕获被竞品调优模块改飘为 `1`）：
+  - `src/ballast_sysfs.c`：`guard_vm_drift()` 补齐 `/proc/sys/vm/page-cluster`（`1 -> 0`，彻底消除 ZRAM 随机换入 2x 无效预读）与 `/proc/sys/vm/compact_unevictable_allowed`（`1 -> 0`）运行态只读锁自愈（严格遵循原值已备份才写，100% 卸载可逆）。
+- **【P0 小鹏蓝牙车钥匙防误冻 + Panes 悬浮窗 / ColorOS 天气插件零同步 Binder 风暴】**：
+  - `policy/packages.json`（SSOT）：将小鹏汽车 `com.xiaopeng.mycarinfo`（含 `:BLE` 蓝牙无感车钥匙守护 185.2M，曾被旧版直接冻结）与 `io.github.yishisanren.panes`（60s 内触发 6 次同步 Binder 延迟与唤醒解冻循环）纳入 `default_whitelist`、`core_guard`、`coloros.protected` 及 `lsp.core_protected`；同时将 `com.coloros.weather2`（桌面天气小组件 60s 内 6 次同步 Binder 延迟）纳入 `default_whitelist` & `lsp.core_protected` 免冻，保留 `RESTRICT_PKGS` 与深度缓存无损冷页换出。
+- **【P0 深度缓存文件存储 & 车联主进程无损冷页压榨 + 游戏/共存生态护航】**：
+  - `src/ballast_proc.c`：`is_cached_oem_ui_cold_target()` 新增 `com.android.externalstorage`（实机 `adj=905` 空缓存占 `171.6M Anon / 14.1M Swap`）、`com.android.documentsui`（`adj=700`, `92.9M Anon / 72.1M Swap`）及 `com.xiaopeng.mycarinfo` 主 UI 进程（严禁触碰 `:BLE` 蓝牙车钥匙子进程），深度缓存态无损 `MADV_PAGEOUT` 释放 150~200MB 物理内存；
+  - `src/ballast_main.c` & `BallastPolicy.java`：游戏前台零抖护航新增 `com.soulgamechst.majsoul`（雀魂）、`com.actgames.bbee`、`com.epicgames.portal`；
+  - `policy/packages.json` + `ksu/{service,customize,start_temp_root}.sh`：`coexist_perf_regex` 新增识别 `elite_freq_cap`、`VulkanRenderBoost`、`WorkSettingPro`、`rekernel_x` 模块透明共存；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **59 款机型 `realme GT7 Pro (RMX5010 / RE6018L1，骁龙 8 至尊版 16G · ColorOS 17.0.2 · Linux 6.6)`**。
+- **【全栈回归测试与在线更新】**：新增 `Neon_r5` 原生 C 自检（`--test-neon-r5`, `rc=1211`）、`BallastPolicyTest` 59 机型断言与离线 Shell 校验；同步更新 `update.json` (`1081`) 与 `changelog.md`。
+
+## Neon_r4 (versionCode 1080) — ZRAM 二级重压缩静默失效根修（91.7% 新内核真正激活 `zstd` 副槽）+ `type=huge_idle` 增量防空转闭环 + 高通零开销 `kgsl >= 128MB` 高压冻结前定向瘦身（58 机型认证）
+- **【P0 ZRAM 二级重压缩静默失效根修（覆盖 33/36 台新内核实机）】**：
+  - `ksu/service.sh` & `ksu/switch_zram_alg.sh`：Linux 6.1/6.6/6.12 `recomp_algorithm_show()` 在 `reset=1` 后、副槽注册前恒返回空串；旧逻辑读取空 `recomp_algorithm` 传给 `select_best_recomp_alg()` 导致 91.7% 支持 `CONFIG_ZRAM_MULTI_COMP` 的 ColorOS/OriginOS/HyperOS 新机从未真正注册 `algo=zstd priority=1`。现改为在 `recomp_algorithm` 为空时回落读取 `comp_algorithm` 可用算法列表，为 `lz4`/`lz4k`/`lzo-rle` 主算法设备真正激活 `zstd`/`zstdn`/`lz4m` 副槽（主算法已是 `zstd*` 时保持零冗余注册）；
+  - `src/ballast_core_logic.h` & `src/ballast_sysfs.c`：新增 `parse_zram_recomp_alg_core()`，同时兼容 Linux 6.1/6.6 括号格式（`#1: lzo lzo-rle lz4 zstd [lz4m]`）与 Linux 6.12+ 无括号格式（`#1: zstd`）。
+- **【P0 ZRAM `type=huge_idle` 增量防空转重压缩闭环】**：
+  - `src/ballast_core_logic.h` & `src/ballast_sysfs.c` & `src/ballast_zram.c` & `ksu/ram_compact.sh`：新增 `parse_zram_mm_stat_huge_pages_core()`（含 uint64 下溢保护）与 `should_trigger_zram_huge_recomp_core()` 增量防空转门控（仅在 `huge_pages >= 16MB` 且相对上次基线新增 `>= +16MB` 时触发，随内存回落自动下调基线），在熄屏 15min+ 与亮屏 Perf 定时重压缩链路中优先执行 `type=huge_idle`（回退 `type=huge` / `priority=1`）后再执行 `type=idle`，将主算法压不动的整页 4KB 大页交由 `zstd` 二次压实且杜绝反复空扫加密/图片不可压缩废页。
+- **【P1 克制版高通零开销 `kgsl >= 128MB` 高压冻结前定向瘦身闭环】**：
+  - `src/ballast_proc.c` & `src/ballast_core_logic.h` & `src/ballast_freeze.c`：导出并缓存探针 `read_kgsl_pid_bytes()`（高通仅 2 次 sysfs 读 `<50µs`，MTK/Exynos 首次检测后 0 syscall，严禁在热路径扫 `fdinfo`）；新增 `is_likely_native_game_pkg_core()` 与 `should_send_gpu_pressure_complete_trim_core()`，仅在**真实内存高压（`PRESSURE_TIGHT` 且 `MemAvailable < 25%`）**下，对非核心、非白名单、非 IM/支付、非原生游戏、非 `HOT`、非 `SWB_HIGH` 且后台独占高通 `kgsl >= 128MB` 的 `WARM/UNKNOWN` 显存大户（如重图文/短视频/浏览器/电商应用），冻结前发一次 `TRIM_MEMORY_COMPLETE` 拆掉闲置 HWUI 图形上下文并延迟 15s 冻结（独立 30 分钟长冷却，内存宽裕时零触碰、不损伤切回体感）。
+- **【全栈回归测试与在线更新】**：新增 `Neon_r4` 原生 C 自检（`--test-neon-r4`, `rc=1210`）、宿主 C 单元测试（+9 组 `recomp`/`huge_pages`/`kgsl` 断言）与离线 BusyBox Shell `recomp_algorithm` 回落验证；同步更新 `update.json` (`1080`) 与 `changelog.md`。
+
+## Neon_r3 (versionCode 1079) — `Redmi K60 至尊版 (23078RKD5C / corot)` MT6985 HyperOS 4.0 深度适配 + 蜂窝广播零冻醒风暴 + `misound`/`voicecommand`/`cloudservice`/`passwords` 无损压榨 + Hail 冲突识别（58 机型认证）
+- **【P0 蜂窝广播零冻醒风暴根修】**（`Redmi K60 至尊版 corot` 第 9.1 节实机日志捕获）：
+  - `policy/packages.json`（SSOT）：将 `com.android.cellbroadcastreceiver` 与 `com.android.cellbroadcastreceiver.module` 纳入 `default_whitelist` 与 `lsp.core_protected`，彻底消除每 20–30 秒反复冻结与 RIL 唤醒引发的无效冻醒风暴。
+- **【P0 天玑 9200+ (MT6985) & HyperOS 4.0 冷页无损压榨 + 生态护航 + Hail 冲突识别】**：
+  - `src/ballast_proc.c` & `policy/packages.json`：`is_safe_oem_cold_target()` 新增 `com.miui.misound`（`adj=200`, `71.1M Anon / 5M Swap`）与 `com.mediatek.voicecommand`（同步纳入 `cages.uid1000_oem_64`，`uid1000` 合计 `55`，`52.9M Anon / 7.7M Swap`）；`is_cached_oem_ui_cold_target()` 新增 `com.miui.cloudservice`（`51.1M Anon`）与 `com.miui.passwords`（`49.8M Anon`）；
+  - `policy/packages.json`：新增保护 `com.mediatek.mt6985.gamedriver`（天玑 9200+ 游戏驱动）与 `com.hyperos.gamerush`（HyperOS 游戏加速）；
+  - `src/ballast_proc.c`：`is_conflict_tombstone_app_pkg()` 新增识别 `com.aistra.hail`（雹）运行态墓碑/冻结冲突告警；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **58 款机型 `Redmi K60 至尊版 (23078RKD5C / corot，天玑 9200+ 12G · HyperOS 4.0 · Linux 5.15 · v1/v2)`**。
+- **【全栈回归测试与在线更新】**：新增 `Neon_r3` 原生 C 自检（`--test-neon-r3`, `rc=1209`）、`BallastPolicyTest` 58 机型断言与离线 Shell 校验；同步更新 `update.json` (`1079`) 与 `changelog.md`。
+
+## Neon_r2 (versionCode 1078) — 「应用禁用名单」重启/升级零恢复全路径彻底封口（流体云三件套 / 7 个 APEX·QCC / 462 保护包外部禁用全尊重 + App 同步原子落盘防秒重启丢账本）
+- **【P0 统一自愈守卫 `ballast_should_heal_disabled_pkg()`（不再误还原外部工具或旧版禁用）】**：
+  - `ksu/common.sh`：新增 `ballast_should_heal_disabled_pkg()` 三层判定：真·防变砖红线（SystemUI/桌面/电话/设置/输入法等）始终自愈；用户禁用账本（`user_disabled` / `user_disabled_pkgs`）永不还原；其余非防变砖包**仅在曾被旧版 Ballast 自身禁用（存在 `ballast_disabled_by_me` 记录）时才自愈**，彻底不再干预用户通过旧版、系统设置、ADB、冰箱、雹、Scene 禁用的任何应用。
+- **【P0 全面封堵 ColorOS 流体云三件套、7 个 APEX/QCC 与 `BALLAST_CORE_GUARD` 重启强启】**：
+  - `ksu/service.sh` & `ksu/customize.sh`：全部 4 组开机与升级自愈循环（`BALLAST_CORE_GUARD`、负一屏/桌面小组件、7 个 APEX/QCC 服务、ColorOS `com.oplus.pantanal.ums` / `com.oplus.metis` / `com.oplus.deepthinker`）统一接入 `ballast_should_heal_disabled_pkg()`，并在自愈后同步清理 `ballast_disabled_by_me` 旧条目。
+- **【P0 App 端禁用账本同步原子落盘】**：
+  - `apk/src/com/ballast/lsp/SettingsBridgeServer.java`：`ACT_SET_APP_DISABLED` 在锁内同步原子写入 `/data/system/ballast/user_disabled`（`< 1ms`）后再返回成功，彻底消除「禁完立刻重启」或并发切换导致的异步落盘竞态。
+- **【全栈回归测试与在线更新】**：`tools/test_shell_offline.py` 新增 7 场景 `ballast_should_heal_disabled_pkg` 真机 BusyBox 矩阵回归；同步更新 `update.json` (`1078`) 与 `changelog.md`。
+
+## Neon_r1 (versionCode 1077) — 第十代大版本首发：全栈深度自检 6 项硬化修复 + 跨端禁用账本零复活 + `vivo.accessibilityenhance` `uid1000` `adj=100` 精准压榨 + ARM64 ELF 极简瘦身 (~19 KB)（57 机型认证）
+- **【P0 运行态 `module.prop` 与 WebUI 页脚同步 + 构建防回退】**：
+  - `ksu/service.sh` & `ksu/webroot/index.html`：根修永久 Root 开机自检后将 `module.prop` 的 `description=` 覆写为旧版 `Fluorine_r12 (47机型认证)` 以及 WebUI 底部页脚残留旧版本号的问题；
+  - `tools/build_all_neon_r1.py` & `tools/test_shell_offline.py`：Step 6 新增自动化版本同步断言，杜绝后续迭代再次漂移。
+- **【P1 `iQOO Z11` `com.vivo.accessibilityenhance` 升格 `uid1000_oem_64` 补齐 `adj=100` 回收路径】**：
+  - `policy/packages.json`（SSOT）：将 `com.vivo.accessibilityenhance` 加入 `cages.uid1000_oem_64`（`uid1000_oem_64: 37 -> 38`，`uid1000` 总计 `54`），依然严格受 `!is_dyn_a11y` 动态无障碍门控保护，使 `v1/memcg-soft` 内核在实机 `adj=100` 态即可无损压出 `55.6M Anon` 冷页。
+- **【P1 App ↔ WebUI 跨端「应用禁用名单」账本零复活与过期自洁】**：
+  - `apk/src/com/ballast/lsp/SettingsBridgeServer.java`：每次写入前从磁盘实时重读 `/data/system/ballast/user_disabled` 再合并 `disSucceeded`/`enSucceeded`，根治 `system_server` 内存缓存把 WebUI 已取消禁用的包重新写回复活的问题；
+  - `ksu/service.sh`：`disable_apps()` 开机自动清理 `/data/adb/ballast/user_disabled_pkgs` 中已被用户重新启用的过期条目（仅在 `pm` 缓存就绪后原子执行）。
+- **【P1 `check.sh` 同步读取 `recents_mem_pref` + 纯 C11 ELF 剥离无用 `.eh_frame` 瘦身】**：
+  - `ksu/check.sh`：与 `service.sh` 保持完全一致，同步读取 `/data/system/ballast/recents_mem_pref`，彻底消除 App 单端关闭最近任务内存显示时的假 `[FAIL]`；
+  - `tools/build_all_neon_r1.py`：纯 C11 编译新增 `-fno-unwind-tables -fno-asynchronous-unwind-tables`，剥离 ~19 KB 无用 C++ 异常展开表，ARM64 16KB 对齐 ELF 回落至 ~379 KB，重获 >20 KB 安全余量。
+- **【全栈回归测试与在线更新】**：新增 `Neon_r1` 原生 C 自检（`--test-neon-r1`, `rc=1208`）、`BallastPolicyTest` `Fluorine_r18 -> Neon_r1` 大版本 OOBE 升级触发测试与离线 Shell 回归；同步更新 `update.json` (`1077`) 与 `changelog.md`。
+
+## Fluorine_r18 (versionCode 1076) — `iQOO Z11 (V2551A / PD2551)` OriginOS 6 + `realme GT8 Pro (RMX5200 / RE6030L1)` 12G 双机深配 + 抖音 `:minigame0` (268M) 僵尸回收 + `check.sh` 最近任务关闭防误报（57 机型认证）
+- **【P0 `iQOO Z11 (V2551A / PD2551)` 天玑 8500 (MT6899) · 8G · OriginOS 6 深度适配】**：
+  - `src/ballast_proc.c`：`is_safe_oem_cold_target()` 新增收编 `com.vivo.accessibilityenhance`（`uid=1000`, `adj=100`, `55.6M Anon / 6.3M Swap`，严格受 `!is_dyn_a11y` 门控零干扰）；`is_cached_oem_ui_cold_target()` 新增收编 `com.vivo.launchercopilot`（`121M`）与 `com.vivo.xspace`（`116M`），在 `adj>=700` 深度缓存期抢先无损压出冷页，减少 OriginOS 原生低内存查杀压力；
+  - `policy/packages.json`（SSOT）：新增保护 `com.mediatek.mt6899.gamedriver`（天玑 8500 游戏驱动）、`com.joelau.notifyisland`（灵动岛通知插件）与 `com.moyu.stackedsignal`（状态栏信号模块，避免被 `ezm_memcg` 频繁挤压）；
+  - `BallastPolicy.CERTIFIED_DEVICES` 正式认证第 **57 款机型 `iQOO Z11 (V2551A / PD2551，天玑 8500 8G · OriginOS 6 · Linux 6.6 · v1 ezm_memcg + v2 freeze)`**。
+- **【P0 `realme GT8 Pro (RMX5200 / RE6030L1)` 12G 二次深配 + `check.sh` 最近任务误报根修】**：
+  - `src/ballast_antibloat.c`：`is_reapable_zombie_subproc()` 新增收编 `:minigame*` 子进程，精准回收实测占 `268M PSS` 的闲置 2h+ `com.ss.android.ugc.aweme:minigame0` 僵尸小游戏进程（前台/活跃期零干扰）；
+  - `src/ballast_proc.c` + `policy/packages.json`：`is_safe_oem_cold_target()` 新增 `com.oplus.aiplaymate`（`uid=1000`, `adj=915`, `144M`）；SSOT 新增保护 `com.movtery.zalithlauncher.v2`（Zalith Launcher v2）；
+  - `ksu/check.sh`：同步解析 `/data/system/ballast/lsp.conf` 的 `ENABLE_RECENTS_MEM`，当用户在 LSPosed App 主动关闭最近任务内存显示（`ENABLE_RECENTS_MEM=0`）时正确输出 `[SKIP]`，根修 ColorOS / HyperOS 自检假 `[FAIL]`。
+- **【全栈回归测试与在线更新】**：新增 `Fluorine_r18` 原生 C 自检（`--test-fluorine-r18`, `rc=1207`）、`BallastPolicyTest` 57 机型断言与离线 Shell 校验；同步更新 `update.json` (`1076`) 与 `changelog.md`。
+
 ## Fluorine_r17 (versionCode 1075) — `一加 Ace 5 (PKG110)` + `OPPO Find X8 Ultra (PKJ110)` + `一加 Ace 3 (PJE110)` 三机 ColorOS 17 深度适配 + WebView/日历 Provider 零冻醒风暴根修 + `packageinstaller`/`permissioncontroller`/`lockassistant` 深度缓存无损压榨（56 机型认证）
 - **【P0 跨机型共享 WebView & 日历 Provider 零冻醒风暴根修（消除 `252–298 ms` 解冻与同步 Binder 阻塞）】**（`一加 Ace 5 PKG110` & `OPPO Find X8 Ultra PKJ110` 第 9.1 节实机日志联合捕获）：
   - `policy/packages.json`（SSOT）：将系统共享 WebView 提供方 `com.google.android.webview` / `com.android.webview` 与日历内容提供方 `com.android.providers.calendar` 纳入 `default_whitelist` 与 `lsp.core_protected`，彻底根除多应用共享 WebView 反复冻醒（峰值 `298 ms`）以及 `com.android.providers.calendar` 冻后导致 `com.coloros.calendar` 连续 6 次同步 Binder 延迟与 `292 ms` 解冻尖峰；同时保持日历 Provider `64MB` 软笼与 `trim_idle_isolated_webview_subprocs()` 对 `uid 90000..99999` 闲置隔离渲染沙箱（`sandboxed_process*`）的按需无损清理不受影响。
